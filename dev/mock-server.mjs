@@ -22,9 +22,9 @@ const S = {
   history: [],
   settings: { https: true, http_redirect: true },
   shares: {
-    workgroup: 'WORKGROUP', nfs_enabled: false, users: ['anh', 'em'],
+    workgroup: 'WORKGROUP', nfs_enabled: false, users: ['alice', 'bob'],
     list: [
-      { name: 'media', path: '/mnt/data/Phim', comment: 'Phim và nhạc', read_only: true, guest_ok: false, users: [{ name: 'anh', access: 'rw' }, { name: 'em', access: 'ro' }], nfs: true, nfs_clients: '192.168.1.0/24' },
+      { name: 'media', path: '/mnt/data/Movies', comment: 'Movies & TV', read_only: true, guest_ok: false, users: [{ name: 'alice', access: 'rw' }, { name: 'bob', access: 'ro' }], nfs: true, nfs_clients: '192.168.1.0/24' },
       { name: 'docs', path: '/mnt/data/docs', comment: '', read_only: false, guest_ok: false, users: [], nfs: false, nfs_clients: '' },
     ],
   },
@@ -49,7 +49,7 @@ const S = {
   smart: {
     sda: { disk: 'sda', available: true, passed: true, temperature_c: 34, power_on_hours: 6120, reallocated: 0, pending: 0, uncorrectable: 0, model: 'Samsung SSD 870 EVO 500GB', serial: 'S6PXNM0T' },
     sdb: { disk: 'sdb', available: true, passed: true, temperature_c: 41, power_on_hours: 21877, reallocated: 8, pending: 0, uncorrectable: 0, model: 'WDC WD20SDRW', serial: 'WX12A' },
-    sdc: { disk: 'sdc', available: false, message: 'Ổ không hỗ trợ SMART (hoặc hộp USB không chuyển tiếp lệnh)' },
+    sdc: { disk: 'sdc', available: false, message: 'Ổ không hỗ trợ SMART (hoặc hộp USB không chuyển tiếp lệnh)', message_i18n: { code: 'smart.unsupported', params: {} } },
   },
   trash: [],
   update: { slots: { a: '1.2.0', b: '1.1.2' }, current_slot: 'a', trying: null },
@@ -62,10 +62,10 @@ const S = {
 const D = (children) => ({ dir: true, mtime: now() - 86400 * 3, children });
 const F = (size, ago = 3600) => ({ dir: false, size, mtime: now() - ago });
 const TREE = { '/mnt/data': D({
-  Phim: D({ 'Dune Part Two (2024).mkv': F(14.2 * GB, 86400 * 20), 'Spirited Away.mkv': F(4.1 * GB, 86400 * 90), Series: D({ 'S01E01.mkv': F(1.3 * GB) }) }),
-  'Ảnh': D({ '2025': D({ 'Đà Lạt': D({ 'IMG_0001.jpg': F(4.2e6), 'IMG_0002.jpg': F(3.9e6) }) }), 'avatar.png': F(220e3) }),
-  docs: D({ 'Hợp đồng thuê nhà.pdf': F(812e3, 86400 * 4), 'Ngân sách 2026.xlsx': F(54e3, 7200), 'ghi-chu.txt': F(1200, 60) }),
-  'Phần mềm': D({ 'ubuntu-24.04-server.iso': F(2.6 * GB, 86400 * 60) }),
+  Movies: D({ 'Dune Part Two (2024).mkv': F(14.2 * GB, 86400 * 20), 'Spirited Away.mkv': F(4.1 * GB, 86400 * 90), Series: D({ 'S01E01.mkv': F(1.3 * GB) }) }),
+  Photos: D({ '2025': D({ Zürich: D({ 'IMG_0001.jpg': F(4.2e6), 'IMG_0002.jpg': F(3.9e6) }) }), 'avatar.png': F(220e3) }),
+  docs: D({ 'Rental agreement.pdf': F(812e3, 86400 * 4), 'Budget 2026.xlsx': F(54e3, 7200), 'notes.txt': F(1200, 60) }),
+  Software: D({ 'ubuntu-24.04-server.iso': F(2.6 * GB, 86400 * 60) }),
   'readme.txt': F(512, 86400),
 }) };
 
@@ -119,13 +119,20 @@ const findPart = (name) => {
   return [null, null];
 };
 
+/** Like msg! in core/src/i18n.rs: `field` plus `field_i18n` = { code, params }. */
+const msg = (field, code, text, params = {}) => ({
+  [field]: text.replace(/\{(\w+)\}/g, (all, k) => params[k] ?? all),
+  [`${field}_i18n`]: { code, params },
+});
+
 function alerts() {
+  const alert = (level, page, code, title, detail, params) => ({ level, page, ...msg('title', code, title, params), ...msg('detail', `${code}.detail`, detail, params) });
   const a = [];
   const s = S.smart.sdb;
-  if (s.reallocated) a.push({ level: 'warn', title: `SMART: ổ sdb có ${s.reallocated} sector lỗi`, detail: 'Theo dõi thêm và chuẩn bị thay ổ.', page: 'storage' });
-  if (!S.fw.enabled) a.push({ level: 'info', title: 'Firewall đang tắt', detail: 'Bật để chỉ cho phép mạng nội bộ truy cập.', page: 'network' });
-  if (!S.settings.https) a.push({ level: 'warn', title: 'HTTPS đang tắt', detail: 'Mật khẩu được gửi không mã hóa trong mạng LAN.', page: 'system' });
-  if (S.pending) a.push({ level: 'warn', title: 'Thay đổi mạng đang chờ xác nhận', detail: 'Sẽ tự hoàn tác nếu chưa xác nhận.', page: 'network' });
+  if (s.reallocated) a.push(alert('warn', 'storage', 'alert.bad_sectors', 'SMART: ổ {disk} có {count} sector lỗi', 'Theo dõi thêm và chuẩn bị thay ổ.', { disk: 'sdb', count: String(s.reallocated) }));
+  if (!S.fw.enabled) a.push(alert('info', 'network', 'alert.no_firewall', 'Firewall đang tắt', 'Bật để chỉ cho phép mạng nội bộ truy cập.'));
+  if (!S.settings.https) a.push(alert('warn', 'system', 'alert.no_https', 'HTTPS đang tắt', 'Mật khẩu được gửi không mã hóa trong mạng LAN.'));
+  if (S.pending) a.push(alert('warn', 'network', 'alert.net_pending', 'Thay đổi mạng đang chờ xác nhận', 'Sẽ tự hoàn tác nếu chưa xác nhận ({kind}).', { kind: S.pending.kind }));
   return a;
 }
 
@@ -149,7 +156,7 @@ const send = (res, code, obj, headers = {}) => {
   res.end(JSON.stringify(obj));
 };
 const ok = (res, extra = {}) => send(res, 200, { ok: true, ...extra });
-const bad = (res, msg, code = 400) => send(res, code, { error: msg });
+const bad = (res, code, text, params = {}, status = 400) => send(res, status, msg('error', code, text, params));
 const readBody = (req) => new Promise((resolve) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -164,35 +171,35 @@ async function handleApi(req, res, url) {
   const p = url.pathname;
   const m = req.method;
   const q = url.searchParams;
-  if (m !== 'GET' && req.headers['x-coloanas'] !== '1') return bad(res, 'Yêu cầu bị chặn (thiếu header X-ColoaNAS)', 403);
+  if (m !== 'GET' && req.headers['x-coloanas'] !== '1') return bad(res, 'web.csrf', 'Yêu cầu bị chặn (thiếu header X-ColoaNAS)', {}, 403);
 
   const raw = m === 'PUT' ? null : await readBody(req);
   let body = {};
-  if (raw && raw.length) { try { body = JSON.parse(raw.toString('utf8')); } catch { return bad(res, 'JSON không hợp lệ'); } }
+  if (raw && raw.length) { try { body = JSON.parse(raw.toString('utf8')); } catch { return bad(res, 'sys.bad_request', 'yêu cầu không hợp lệ: {e}', { e: 'JSON' }); } }
   await delay(120 + Math.random() * 180); // feel like a real Pi
 
   // public
   if (p === '/api/auth/status') return send(res, 200, { setup_required: false, user: authed(req) ? S.admin.user : null, version: '1.2.0', hostname: S.hostname, secure: false, demo: true });
   if (p === '/api/auth/login' && m === 'POST') {
-    if (body.username !== S.admin.user || body.password !== S.admin.pass) { await delay(800); return bad(res, 'Sai tên đăng nhập hoặc mật khẩu', 401); }
+    if (body.username !== S.admin.user || body.password !== S.admin.pass) { await delay(800); return bad(res, 'auth.bad_login', 'Sai tên đăng nhập hoặc mật khẩu', {}, 401); }
     const tok = randomBytes(16).toString('hex');
     S.sessions.add(tok);
     return send(res, 200, { ok: true, user: S.admin.user }, { 'Set-Cookie': `coloanas_session=${tok}; Path=/; HttpOnly; SameSite=Strict` });
   }
   if (p === '/api/auth/logout') { S.sessions.delete(cookieToken(req)); return send(res, 200, { ok: true }, { 'Set-Cookie': 'coloanas_session=; Path=/; Max-Age=0' }); }
   if (p === '/api/network/confirm' && m === 'POST') {
-    if (!S.pending || body.token !== S.pending.token) return bad(res, 'Mã xác nhận không đúng hoặc đã hết hạn');
+    if (!S.pending || body.token !== S.pending.token) return bad(res, 'net.bad_token', 'Mã xác nhận không đúng hoặc đã hết hạn');
     if (S.pending.net) S.net = S.pending.net;
     if (S.pending.fw) S.fw = S.pending.fw;
     S.pending = null;
     return ok(res);
   }
-  if (!authed(req)) return bad(res, 'Chưa đăng nhập hoặc phiên đã hết hạn', 401);
+  if (!authed(req)) return bad(res, 'auth.required', 'Chưa đăng nhập hoặc phiên đã hết hạn', {}, 401);
 
   // system
   if (p === '/api/auth/password') {
-    if (body.old_password !== S.admin.pass) return bad(res, 'Mật khẩu hiện tại không đúng');
-    if ((body.new_password || '').length < 8) return bad(res, 'Mật khẩu cần từ 8 đến 128 ký tự');
+    if (body.old_password !== S.admin.pass) return bad(res, 'auth.bad_current_password', 'Mật khẩu hiện tại không đúng');
+    if ((body.new_password || '').length < 8) return bad(res, 'auth.password_length', 'Mật khẩu cần từ 8 đến 128 ký tự');
     S.admin.pass = body.new_password; S.sessions.clear(); return ok(res);
   }
   if (p === '/api/alerts') return send(res, 200, alerts());
@@ -218,12 +225,12 @@ async function handleApi(req, res, url) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="coloanas-backup-${S.hostname}.json"` });
     return res.end(JSON.stringify(b, null, 2));
   }
-  if (p === '/api/system/restore') return body.format === 'coloanas-backup-1' ? ok(res) : bad(res, 'Không phải file sao lưu ColoaNAS');
+  if (p === '/api/system/restore') return body.format === 'coloanas-backup-1' ? ok(res) : bad(res, 'backup.bad_format', 'Không phải file sao lưu ColoaNAS');
   if (p === '/api/system/update' && m === 'GET') return send(res, 200, { supported: true, version: '1.2.0', board: 'rpi3b', ...S.update, online: S.online, job: S.job, ...S.autoUpdate, tz_offset: 7, clock_ok: true });
   if (p === '/api/system/update/check') { await delay(800); S.online.checked_at = now(); return send(res, 200, S.online); }
-  if (p === '/api/system/update/install') return bad(res, 'Đang dùng bản mới nhất');
+  if (p === '/api/system/update/install') return bad(res, 'update.latest', 'Đang chạy bản mới nhất');
   if (p === '/api/system/update/settings') { S.autoUpdate = { auto_update: body.auto_update, update_hour: Number(body.update_hour) }; return ok(res); }
-  if (p === '/api/system/update' && m === 'PUT') { await readBody(req); await delay(1500); return bad(res, 'Gói không hợp lệ: thiếu manifest.json ở đầu (bản xem thử)'); }
+  if (p === '/api/system/update' && m === 'PUT') { await readBody(req); await delay(1500); return bad(res, 'update.no_manifest', 'Gói không hợp lệ: thiếu manifest.json ở đầu'); }
   if (p === '/api/system/update/rollback') return ok(res, { slot: 'b' });
   if (p === '/api/settings' && m === 'GET') return send(res, 200, { ...S.settings, http_port: 8080, https_port: 8443, fingerprint: '3A:91:7C:0E:44:B2:19:8D:FA:60:2C:7E:91:05:AB:CD:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00' });
   if (p === '/api/settings' && m === 'POST') { S.settings = { https: !!body.https, http_redirect: !!body.http_redirect }; return ok(res); }
@@ -231,23 +238,25 @@ async function handleApi(req, res, url) {
 
   // storage
   if (p === '/api/storage/disks') return send(res, 200, { disks: disksJson(), smart: S.smart });
-  if (p.startsWith('/api/storage/smart/')) { await delay(600); const d = decodeURIComponent(p.split('/').pop()); return send(res, 200, S.smart[d] || { disk: d, available: false, message: 'Không đọc được SMART' }); }
+  if (p.startsWith('/api/storage/smart/')) { await delay(600); const d = decodeURIComponent(p.split('/').pop()); return send(res, 200, S.smart[d] || { disk: d, available: false, ...msg('message', 'smart.unreadable', 'Không đọc được SMART') }); }
   if (p === '/api/storage/mount') {
     const [d, part] = findPart(body.device);
-    if (!part || d.system) return bad(res, 'Không tìm thấy phân vùng');
-    if (!part.fstype) return bad(res, 'Phân vùng chưa có filesystem — hãy format trước');
+    if (!part || d.system) return bad(res, 'storage.disk_not_found', 'Không tìm thấy ổ');
+    if (!part.fstype) return bad(res, 'storage.no_fs', 'Phân vùng chưa có filesystem — hãy format trước');
     part.mountpoint = `/mnt/${part.label || part.name}`; part.total = part.size * 0.98; part.used = part.size * 0.41;
     return ok(res, { mountpoint: part.mountpoint });
   }
   if (p === '/api/storage/unmount') {
     const [, part] = findPart(body.device);
-    if (!part) return bad(res, 'Không tìm thấy phân vùng');
+    if (!part) return bad(res, 'storage.disk_not_found', 'Không tìm thấy ổ');
     const used = S.shares.list.find((s) => s.path.startsWith(part.mountpoint));
-    if (used) return bad(res, `Chia sẻ ${used.path} đang nằm trên ổ này — hãy xóa chia sẻ trước`);
+    if (used) return bad(res, 'storage.has_share', 'Chia sẻ {path} đang nằm trên ổ này — hãy xóa chia sẻ trước', { path: used.path });
     part.mountpoint = null; return ok(res);
   }
   if (p === '/api/storage/format' || p === '/api/storage/initialize') {
-    if (body.confirm !== body.device) return bad(res, 'Tên xác nhận không khớp');
+    if (body.confirm !== body.device) {
+      return p.endsWith('format') ? bad(res, 'storage.confirm_format', 'Tên xác nhận không khớp — chưa format') : bad(res, 'storage.confirm_init', 'Tên xác nhận không khớp — chưa khởi tạo');
+    }
     await delay(2000);
     if (p.endsWith('initialize')) {
       const d = S.disks.find((x) => x.name === body.device);
@@ -265,38 +274,38 @@ async function handleApi(req, res, url) {
     const fp = q.get('path') || '';
     if (!fp || fp === '/mnt') return send(res, 200, { roots: [{ name: 'data', path: '/mnt/data', total: 492 * GB, used: 161 * GB, avail: 331 * GB }] });
     const n = nodeAt(fp);
-    if (!n || !n.dir) return bad(res, 'Không tìm thấy file/thư mục');
+    if (!n || !n.dir) return bad(res, 'files.not_found', 'Không tìm thấy file/thư mục');
     const entries = Object.entries(n.children).map(([name, e]) => ({ name, dir: e.dir, symlink: false, size: e.dir ? 0 : e.size, mtime: e.mtime }))
       .sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, 'vi'));
     return send(res, 200, { path: fp, mount: '/mnt/data', entries });
   }
   if (p === '/api/files/download') {
     const n = nodeAt(q.get('path') || '');
-    if (!n || n.dir) return bad(res, 'Không tìm thấy file');
+    if (!n || n.dir) return bad(res, 'files.not_found', 'Không tìm thấy file/thư mục');
     const name = path.posix.basename(q.get('path'));
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}` });
-    return res.end(`Đây là file mẫu "${name}" từ bản xem thử ColoaNAS.\n`);
+    return res.end(`Sample file "${name}" from the ColoaNAS preview.\n`);
   }
   if (p === '/api/files/upload' && m === 'PUT') {
     const n = nodeAt(q.get('dir') || '');
     const data = await readBody(req);
-    if (!n || !n.dir) return bad(res, 'Đích không phải thư mục');
+    if (!n || !n.dir) return bad(res, 'files.not_a_dir', 'Đích không phải thư mục');
     const name = q.get('name');
-    if (n.children[name] && q.get('overwrite') !== '1') return bad(res, `'${name}' đã tồn tại`);
+    if (n.children[name] && q.get('overwrite') !== '1') return bad(res, 'files.exists', "'{name}' đã tồn tại", { name });
     n.children[name] = F(data.length, 0);
     return ok(res, { size: data.length });
   }
   if (p === '/api/files/mkdir') {
     const n = nodeAt(body.path);
-    if (!n) return bad(res, 'Không tìm thấy thư mục');
-    if (!body.name || body.name.includes('/')) return bad(res, 'Tên file không hợp lệ');
-    if (n.children[body.name]) return bad(res, 'Đã tồn tại');
+    if (!n) return bad(res, 'files.not_found', 'Không tìm thấy file/thư mục');
+    if (!body.name || body.name.includes('/')) return bad(res, 'files.bad_name', 'Tên file không hợp lệ');
+    if (n.children[body.name]) return bad(res, 'files.already_exists', 'Đã tồn tại');
     n.children[body.name] = D({}); return ok(res);
   }
   if (p === '/api/files/rename') {
     const parent = nodeAt(path.posix.dirname(body.path)), old = path.posix.basename(body.path);
-    if (!parent || !parent.children[old]) return bad(res, 'Không tìm thấy');
-    if (parent.children[body.name]) return bad(res, 'Tên mới đã tồn tại');
+    if (!parent || !parent.children[old]) return bad(res, 'files.not_found', 'Không tìm thấy file/thư mục');
+    if (parent.children[body.name]) return bad(res, 'files.new_name_exists', 'Tên mới đã tồn tại');
     parent.children[body.name] = parent.children[old]; delete parent.children[old]; return ok(res);
   }
   if (p === '/api/files/delete') {
@@ -312,10 +321,10 @@ async function handleApi(req, res, url) {
   if (p === '/api/trash') return send(res, 200, S.trash.map(({ node, ...t }) => t));
   if (p === '/api/trash/restore') {
     const i = S.trash.findIndex((t) => t.id === body.id);
-    if (i < 0) return bad(res, 'Không tìm thấy trong thùng rác');
+    if (i < 0) return bad(res, 'trash.not_found', 'Không tìm thấy trong thùng rác');
     const t = S.trash.splice(i, 1)[0];
     const parent = nodeAt(path.posix.dirname(t.original));
-    if (parent) parent.children[parent.children[t.name] ? `${t.name} (khôi phục)` : t.name] = t.node;
+    if (parent) parent.children[parent.children[t.name] ? `${t.name} (${body.lang === 'en' ? 'restored' : 'khôi phục'})` : t.name] = t.node;
     return ok(res, { path: t.original });
   }
   if (p === '/api/trash/purge') { const n = body.id ? 1 : S.trash.length; S.trash = body.id ? S.trash.filter((t) => t.id !== body.id) : []; return ok(res, { removed: n }); }
@@ -323,10 +332,10 @@ async function handleApi(req, res, url) {
   // shares
   if (p === '/api/shares' && m === 'GET') return send(res, 200, { shares: S.shares.list, users: S.shares.users, workgroup: S.shares.workgroup, nfs_enabled: S.shares.nfs_enabled, nfs_available: true });
   if (p === '/api/shares' && m === 'POST') {
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(body.name || '')) return bad(res, 'Tên chia sẻ chỉ gồm chữ, số, _ và - (tối đa 32 ký tự)');
-    if (!(body.path || '').startsWith('/mnt/data')) return bad(res, 'Thư mục phải nằm trên ổ dữ liệu đã mount');
-    if (body.path.includes('..')) return bad(res, 'Đường dẫn không được chứa . hoặc ..');
-    if (body.nfs && !body.nfs_clients) return bad(res, 'Hãy nhập mạng được phép truy cập NFS, ví dụ 192.168.1.0/24');
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(body.name || '')) return bad(res, 'shares.bad_name', 'Tên chia sẻ chỉ gồm chữ, số, _ và - (tối đa 32 ký tự)');
+    if (!(body.path || '').startsWith('/mnt/data')) return bad(res, 'shares.not_on_disk', 'Thư mục phải nằm trên ổ dữ liệu đã mount');
+    if (body.path.includes('..')) return bad(res, 'files.dots', 'Đường dẫn không được chứa . hoặc ..');
+    if (body.nfs && !body.nfs_clients) return bad(res, 'shares.nfs_clients_missing', 'Hãy nhập mạng được phép truy cập NFS, ví dụ 192.168.1.0/24');
     if (body.guest_ok) body.users = [];
     const i = S.shares.list.findIndex((s) => s.name.toLowerCase() === body.name.toLowerCase());
     if (i >= 0) S.shares.list[i] = body; else S.shares.list.push(body);
@@ -336,15 +345,15 @@ async function handleApi(req, res, url) {
   if (p.startsWith('/api/shares/') && m === 'DELETE') { const n = decodeURIComponent(p.split('/').pop()); S.shares.list = S.shares.list.filter((s) => s.name !== n); return ok(res); }
   if (p === '/api/nfs') { S.shares.nfs_enabled = !!body.enabled; return ok(res); }
   if (p === '/api/smb-users' && m === 'POST') {
-    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(body.username || '')) return bad(res, 'Tên người dùng: chữ thường, số, _ và -, bắt đầu bằng chữ (tối đa 32)');
-    if ((body.password || '').length < 8) return bad(res, 'Mật khẩu SMB cần 8–128 ký tự, không chứa ký tự điều khiển');
+    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(body.username || '')) return bad(res, 'shares.bad_user', 'Tên người dùng: chữ thường, số, _ và -, bắt đầu bằng chữ (tối đa 32)');
+    if ((body.password || '').length < 8) return bad(res, 'shares.bad_password', 'Mật khẩu SMB cần 8–128 ký tự, không chứa ký tự điều khiển');
     if (!S.shares.users.includes(body.username)) S.shares.users.push(body.username);
     S.shares.users.sort(); return ok(res);
   }
   if (p.startsWith('/api/smb-users/') && m === 'DELETE') {
     const u = decodeURIComponent(p.split('/').pop());
     const used = S.shares.list.filter((s) => s.users.some((x) => x.name === u)).map((s) => s.name);
-    if (used.length) return bad(res, `'${u}' đang được gán cho chia sẻ: ${used.join(', ')} — hãy sửa chia sẻ trước`);
+    if (used.length) return bad(res, 'shares.user_in_use', "'{user}' đang được gán cho chia sẻ: {shares} — hãy sửa chia sẻ trước", { user: u, shares: used.join(', ') });
     S.shares.users = S.shares.users.filter((x) => x !== u); return ok(res);
   }
 
@@ -363,36 +372,38 @@ async function handleApi(req, res, url) {
     return S.pending;
   };
   if (p === '/api/network/config') {
-    if (body.mode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(body.address || '')) return bad(res, 'Địa chỉ IP phải có dạng 192.168.1.50/24');
+    if (body.mode === 'static' && !/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(body.address || '')) return bad(res, 'net.bad_address', 'Địa chỉ IP phải có dạng 192.168.1.50/24');
     const pd = arm('network', body, null);
-    return pd ? ok(res, { token: pd.token, deadline: pd.deadline, config: body }) : bad(res, 'Đang có một thay đổi mạng chờ xác nhận', 409);
+    return pd ? ok(res, { token: pd.token, deadline: pd.deadline, config: body }) : bad(res, 'net.pending', 'Đang có một thay đổi mạng chờ xác nhận', {}, 409);
   }
   if (p === '/api/network/revert') { S.pending = null; return ok(res); }
   if (p === '/api/network/hostname') {
-    if (!/^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(body.hostname || '')) return bad(res, 'Tên máy chỉ gồm chữ, số và dấu - (tối đa 63 ký tự)');
+    if (!/^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(body.hostname || '')) return bad(res, 'net.bad_hostname', 'Tên máy chỉ gồm chữ, số và dấu - (tối đa 63 ký tự)');
     S.hostname = body.hostname; return ok(res);
   }
   if (p === '/api/firewall' && m === 'GET') return send(res, 200, S.fw);
   if (p === '/api/firewall' && m === 'POST') {
-    if (body.enabled && !(body.allowed || []).length) return bad(res, 'Cần ít nhất một mạng được phép, nếu không bạn sẽ tự khóa mình');
+    if (body.enabled && !(body.allowed || []).length) return bad(res, 'net.fw_empty', 'Cần ít nhất một mạng được phép, nếu không bạn sẽ tự khóa mình');
     const pd = arm('firewall', null, body);
-    return pd ? ok(res, { token: pd.token, deadline: pd.deadline }) : bad(res, 'Đang có một thay đổi mạng chờ xác nhận', 409);
+    return pd ? ok(res, { token: pd.token, deadline: pd.deadline }) : bad(res, 'net.pending', 'Đang có một thay đổi mạng chờ xác nhận', {}, 409);
   }
-  return bad(res, 'Không có API này', 404);
+  return bad(res, 'web.no_api', 'Không có API này', {}, 404);
 }
 
 // ---------------------------------------------------------------- static
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+// Same policy as core/src/web.rs, so violations show up in the preview too.
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
-    const name = ['/app.js', '/style.css', '/favicon.svg'].includes(url.pathname) ? url.pathname.slice(1) : 'index.html';
+    const name = ['/app.js', '/i18n.js', '/style.css', '/favicon.svg'].includes(url.pathname) ? url.pathname.slice(1) : 'index.html';
     const data = await readFile(path.join(ROOT, name));
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)], 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)], 'Cache-Control': 'no-cache', 'Content-Security-Policy': CSP });
     res.end(data);
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) bad(res, String(e), 500);
+    if (!res.headersSent) send(res, 500, { error: String(e) });
   }
 }).listen(PORT, () => console.log(`ColoaNAS preview: http://localhost:${PORT}  (admin / coloanas123)`));

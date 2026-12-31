@@ -132,9 +132,9 @@ pub fn service_script(cfg: &Config, name: &str) -> Option<String> {
 }
 
 fn h_service(cfg: &Config, name: &str, action: &str) -> Result<String, String> {
-    let script = service_script(cfg, name).ok_or("Dịch vụ không điều khiển được")?;
+    let script = service_script(cfg, name).ok_or_else(|| crate::msg!("sys.no_control", "Dịch vụ không điều khiển được"))?;
     if !matches!(action, "start" | "stop" | "restart" | "reload") {
-        return Err("Thao tác không hợp lệ".into());
+        return Err(crate::msg!("sys.bad_action", "Thao tác không hợp lệ"));
     }
     crate::info!("service {name}: {action}");
     util::run(cfg.dry_run, &script, &[action])
@@ -144,7 +144,7 @@ fn h_power(cfg: &Config, action: &str) -> Result<String, String> {
     let cmd = match action {
         "reboot" => "reboot",
         "poweroff" => "poweroff",
-        _ => return Err("Thao tác không hợp lệ".into()),
+        _ => return Err(crate::msg!("sys.bad_action", "Thao tác không hợp lệ")),
     };
     util::run(cfg.dry_run, "sync", &[])?;
     util::run(cfg.dry_run, cmd, &[])
@@ -187,7 +187,7 @@ fn handle(cfg: &Config, mut s: UnixStream, allowed_uid: u32) {
             Ok(out) => Reply { ok: true, out },
             Err(out) => Reply { ok: false, out },
         },
-        Err(e) => Reply { ok: false, out: format!("yêu cầu không hợp lệ: {e}") },
+        Err(e) => Reply { ok: false, out: crate::msg!("sys.bad_request", "yêu cầu không hợp lệ: {e}", e = e) },
     };
     let _ = s.write_all(&serde_json::to_vec(&reply).unwrap_or_default());
 }
@@ -225,10 +225,10 @@ pub fn drop_privileges(cfg: &Config) -> Result<(), String> {
     unsafe {
         let groups = [gid];
         if libc::setgroups(1, groups.as_ptr()) != 0 || libc::setgid(gid) != 0 || libc::setuid(uid) != 0 {
-            return Err("không hạ được quyền".into());
+            return Err("could not drop privileges".into());
         }
         if libc::setuid(0) == 0 {
-            return Err("vẫn lấy lại được quyền root".into());
+            return Err("root privileges can still be regained".into());
         }
         // Die with the helper so init restarts both together.
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);

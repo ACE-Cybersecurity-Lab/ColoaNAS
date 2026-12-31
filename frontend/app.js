@@ -1,5 +1,6 @@
 'use strict';
-/* ColoaNAS dashboard — vanilla JS, no build step. Text is always inserted as text, never as HTML. */
+/* ColoaNAS dashboard — vanilla JS, no build step. Text is always inserted as text, never as HTML.
+   UI strings are written in Vietnamese and wrapped in t(); translations live in i18n.js. */
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -97,9 +98,9 @@ function fmtBytes(n, digits = 1) {
 const fmtRate = (bps) => `${fmtBytes(bps)}/s`;
 function fmtUptime(sec) {
   const d = Math.floor(sec / 86400), hh = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
-  return `${d ? d + ' ngày ' : ''}${hh} giờ ${m} phút`;
+  return d ? t('{0} ngày {1} giờ {2} phút', d, hh, m) : t('{0} giờ {1} phút', hh, m);
 }
-const fmtDate = (s) => (s ? new Date(s * 1000).toLocaleString('vi-VN') : '—');
+const fmtDate = (s) => (s ? new Date(s * 1000).toLocaleString(I18N.locale) : '—');
 const joinPath = (a, b) => `${a.replace(/\/+$/, '')}/${b}`;
 const parentOf = (p) => p.replace(/\/[^/]+\/?$/, '') || '/';
 const baseName = (p) => p.replace(/\/+$/, '').split('/').pop();
@@ -108,6 +109,13 @@ function toast(msg, kind = 'ok') {
   const t = h('div', { class: `toast ${kind}`, role: 'status' }, msg);
   $('#toasts').append(t);
   setTimeout(() => t.remove(), kind === 'err' ? 6000 : 3000);
+}
+
+/** Error thrown for a failed request: translated text plus the stable server code. */
+function apiError(data, httpStatus) {
+  const e = new Error(tmsg(data, 'error') || t('Lỗi HTTP {0}', httpStatus));
+  e.code = data?.error_i18n?.code;
+  return e;
 }
 
 async function api(path, { method = 'GET', body, raw } = {}) {
@@ -123,9 +131,9 @@ async function api(path, { method = 'GET', body, raw } = {}) {
   try { data = await res.json(); } catch { /* empty body */ }
   if (res.status === 401 && !path.startsWith('/api/auth/') && !path.startsWith('/api/network/confirm')) {
     showAuth(false);
-    throw new Error('Phiên đăng nhập đã hết hạn');
+    throw new Error(t('Phiên đăng nhập đã hết hạn'));
   }
-  if (!res.ok) throw new Error((data && data.error) || `Lỗi HTTP ${res.status}`);
+  if (!res.ok) throw apiError(data, res.status);
   return data;
 }
 
@@ -140,9 +148,9 @@ function uploadFile(url, file, onProgress) {
       let d = null;
       try { d = JSON.parse(x.responseText); } catch { /* ignore */ }
       if (x.status >= 200 && x.status < 300) resolve(d);
-      else reject(new Error((d && d.error) || `Lỗi HTTP ${x.status}`));
+      else reject(apiError(d, x.status));
     };
-    x.onerror = () => reject(new Error('Mất kết nối khi tải lên'));
+    x.onerror = () => reject(new Error(t('Mất kết nối khi tải lên')));
     x.send(file);
   });
 }
@@ -169,7 +177,7 @@ function modal(title, body, { ok = 'OK', danger = false, submit, wide = false })
     const form = h('form', {},
       h('h3', {}, title), body, err,
       h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, submit ? 'Hủy' : 'Đóng'),
+        h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, submit ? t('Hủy') : t('Đóng')),
         submit && okBtn));
     let result = false;
     form.addEventListener('submit', async (e) => {
@@ -226,7 +234,7 @@ function gauge(p, label, cls = 'gauge') {
   g.append(t);
   return g;
 }
-function table(headers, rows, empty = 'Không có dữ liệu') {
+function table(headers, rows, empty = t('Không có dữ liệu')) {
   if (!rows.length) return h('p', { class: 'muted' }, empty);
   return h('div', { class: 'table-wrap' },
     h('table', {},
@@ -236,7 +244,7 @@ function table(headers, rows, empty = 'Không có dữ liệu') {
 function sparkChart(series, max, fmt, names, tall = false) {
   const W = 300, H = tall ? 140 : 100;
   const n = series[0].length;
-  if (n < 2) return h('p', { class: 'muted' }, 'Đang thu thập dữ liệu…');
+  if (n < 2) return h('p', { class: 'muted' }, t('Đang thu thập dữ liệu…'));
   const top = max ?? Math.max(1, ...series.flat());
   const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img' });
   for (const y of [0.25, 0.5, 0.75]) s.append(svg('line', { class: 'grid-line', x1: 0, x2: W, y1: H * y, y2: H * y }));
@@ -247,7 +255,7 @@ function sparkChart(series, max, fmt, names, tall = false) {
   });
   return h('div', { class: `chart${tall ? ' tall' : ''}` }, s, h('div', { class: 'legend' },
     series.map((pts, i) => h('span', {}, h('i', { class: `s${i}` }), names ? `${names[i]}: ` : '', h('b', {}, fmt(pts[n - 1])))),
-    h('span', {}, `đỉnh trục: ${fmt(top)}`)));
+    h('span', {}, t('đỉnh trục: {0}', fmt(top)))));
 }
 function stat({ ico, color = '', label, value, sub, gaugePct, gaugeLabel, href }) {
   return h(href ? 'a' : 'div', { class: 'stat', href },
@@ -258,20 +266,21 @@ function stat({ ico, color = '', label, value, sub, gaugePct, gaugeLabel, href }
 const alertChip = (a) => h('span', { class: `chip ${a.level === 'crit' ? 'red' : a.level === 'warn' ? 'orange' : 'gray'}` }, icon(a.level === 'info' ? 'info' : 'alert'));
 
 // ---- shell: navigation, notifications, user menu ---------------------------
-const NAV = [
-  { items: [['overview', 'Bảng điều khiển', 'dashboard'], ['monitor', 'Giám sát tài nguyên', 'monitor']] },
-  { title: 'Lưu trữ', items: [['storage', 'Quản lý ổ đĩa', 'storage'], ['files', 'Trình quản lý tệp', 'folder'], ['shares', 'Thư mục chia sẻ', 'share']] },
-  { title: 'Mạng & bảo mật', items: [['network', 'Mạng', 'network'], ['security', 'Bảo mật', 'shield']] },
-  { title: 'Hệ thống', items: [['update', 'Cập nhật', 'update'], ['backup', 'Sao lưu & khôi phục', 'backup'], ['services', 'Dịch vụ & nguồn', 'services'], ['logs', 'Nhật ký', 'logs']] },
+const NAV = () => [
+  { items: [['overview', t('Bảng điều khiển'), 'dashboard'], ['monitor', t('Giám sát tài nguyên'), 'monitor']] },
+  { title: t('Lưu trữ'), items: [['storage', t('Quản lý ổ đĩa'), 'storage'], ['files', t('Trình quản lý tệp'), 'folder'], ['shares', t('Thư mục chia sẻ'), 'share']] },
+  { title: t('Mạng & bảo mật'), items: [['network', t('Mạng'), 'network'], ['security', t('Bảo mật'), 'shield']] },
+  { title: t('Hệ thống'), items: [['update', t('Cập nhật'), 'update'], ['backup', t('Sao lưu & khôi phục'), 'backup'], ['services', t('Dịch vụ & nguồn'), 'services'], ['logs', t('Nhật ký'), 'logs']] },
 ];
 
 function buildShell() {
   const side = $('#sidebar');
-  side.replaceChildren(...NAV.map((g) => h('div', { class: 'nav-group' },
+  side.replaceChildren(...NAV().map((g) => h('div', { class: 'nav-group' },
     g.title && h('div', { class: 'nav-title' }, g.title),
     g.items.map(([id, label, ico]) => h('a', { href: `#/${id}`, 'data-page': id, onclick: () => side.classList.remove('open') }, icon(ico), label)))));
   $('#menu-toggle').replaceChildren(icon('menu', 'ico lg'));
   $('#menu-toggle').onclick = () => side.classList.toggle('open');
+  I18N.apply(document);
   const themeBtn = $('#theme-toggle');
   const paintTheme = () => themeBtn.replaceChildren(icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 'ico lg'));
   paintTheme();
@@ -281,15 +290,29 @@ function buildShell() {
     applyTheme(next);
     paintTheme();
   };
-  $('#notif-btn').prepend(icon('bell', 'ico lg'));
+  $('#notif-btn').replaceChildren(icon('bell', 'ico lg'), $('#notif-badge'));
   $('#notif-btn').onclick = (e) => { e.stopPropagation(); toggleMenu('#notif-menu'); };
   $('#user-btn').onclick = (e) => { e.stopPropagation(); toggleMenu('#user-menu'); };
   $('#user-menu').replaceChildren(
-    h('div', { class: 'menu-head' }, 'Tài khoản'),
-    h('a', { class: 'menu-item', href: '#/security' }, icon('key'), 'Đổi mật khẩu'),
-    h('a', { class: 'menu-item', href: '#/services' }, icon('power'), 'Khởi động lại / tắt máy'),
-    h('button', { class: 'menu-item', type: 'button', onclick: logout }, icon('logout'), 'Đăng xuất'));
-  document.addEventListener('click', () => { $('#notif-menu').hidden = true; $('#user-menu').hidden = true; });
+    h('div', { class: 'menu-head' }, t('Tài khoản')),
+    h('a', { class: 'menu-item', href: '#/security' }, icon('key'), t('Đổi mật khẩu')),
+    h('a', { class: 'menu-item', href: '#/services' }, icon('power'), t('Khởi động lại / tắt máy')),
+    langSwitch('menu-lang'),
+    h('button', { class: 'menu-item', type: 'button', onclick: logout }, icon('logout'), t('Đăng xuất')));
+}
+document.addEventListener('click', () => { $('#notif-menu').hidden = true; $('#user-menu').hidden = true; });
+
+/** Language names are shown in their own language, so either reader can find theirs. */
+function langSwitch(cls) {
+  return h('div', { class: `lang-switch ${cls}`, role: 'group', 'aria-label': t('Ngôn ngữ') }, Object.entries(I18N.names).map(([id, name]) =>
+    h('button', { type: 'button', lang: id, class: id === I18N.lang ? 'active' : '', 'aria-pressed': String(id === I18N.lang), onclick: (e) => { e.stopPropagation(); setLang(id); } }, name)));
+}
+function setLang(id) {
+  if (id === I18N.lang) return;
+  I18N.set(id);
+  buildShell();
+  if (!$('#auth').hidden) redrawAuth();
+  else { route(); refreshNotifications(); }
 }
 function toggleMenu(sel) {
   const m = $(sel);
@@ -308,9 +331,9 @@ async function refreshNotifications() {
     badge.textContent = bad.length;
     // (replaceChildren does not flatten arrays: wrap the list in an element)
     $('#notif-menu').replaceChildren(
-      h('div', { class: 'menu-head' }, 'Thông báo'),
-      list.length ? h('div', {}, list.map((a) => h('a', { class: 'notif-item', href: `#/${a.page || 'overview'}` }, alertChip(a), h('div', {}, h('strong', {}, a.title), h('small', {}, a.detail)))))
-        : h('p', { class: 'muted pad center' }, 'Không có thông báo nào. Mọi thứ đều ổn.'));
+      h('div', { class: 'menu-head' }, t('Thông báo')),
+      list.length ? h('div', {}, list.map((a) => h('a', { class: 'notif-item', href: `#/${a.page || 'overview'}` }, alertChip(a), h('div', {}, h('strong', {}, tmsg(a, 'title')), h('small', {}, tmsg(a, 'detail'))))))
+        : h('p', { class: 'muted pad center' }, t('Không có thông báo nào. Mọi thứ đều ổn.')));
     return list;
   } catch { return []; }
 }
@@ -321,7 +344,14 @@ async function logout() {
 }
 
 // ---- auth -----------------------------------------------------------------
+let redrawAuth = () => {}; // repaints whatever #auth shows, after a language change
+
 function showAuth(setup) {
+  redrawAuth = () => {
+    const typed = Object.fromEntries(new FormData($('#auth form')));
+    showAuth(setup);
+    for (const [k, v] of Object.entries(typed)) $('#auth form').elements[k].value = v;
+  };
   seq++;
   timers.forEach(clearInterval);
   timers = [];
@@ -331,19 +361,20 @@ function showAuth(setup) {
   const err = h('p', { class: 'form-err', role: 'alert' });
   const form = h('form', { class: 'auth-card' },
     h('div', { class: 'logo' }, h('img', { src: '/favicon.svg', alt: '', width: 34, height: 34 }), h('span', {}, 'ColoaNAS'), h('span', { class: 'brand-os' }, 'OS')),
-    h('h1', {}, setup ? 'Chào mừng!' : 'Đăng nhập'),
-    h('p', { class: 'muted' }, setup ? 'Tạo tài khoản quản trị để bắt đầu. Người đầu tiên mở trang này sẽ thành quản trị viên.' : `Đăng nhập vào ${status.hostname || 'NAS'}`),
-    !status.secure && !status.demo && h('div', { class: 'alert warn' }, icon('alert'), 'Kết nối chưa mã hóa. Hãy dùng https://… nếu có thể.'),
-    field('Tên đăng nhập', h('input', { name: 'username', autocomplete: 'username', required: true, value: setup ? 'admin' : '' })),
-    field('Mật khẩu', h('input', { name: 'password', type: 'password', required: true, minlength: setup ? 8 : null, autocomplete: setup ? 'new-password' : 'current-password' })),
-    setup && field('Nhập lại mật khẩu', h('input', { name: 'password2', type: 'password', required: true, autocomplete: 'new-password' })),
+    h('h1', {}, setup ? t('Chào mừng!') : t('Đăng nhập')),
+    h('p', { class: 'muted' }, setup ? t('Tạo tài khoản quản trị để bắt đầu. Người đầu tiên mở trang này sẽ thành quản trị viên.') : t('Đăng nhập vào {0}', status.hostname || 'NAS')),
+    !status.secure && !status.demo && h('div', { class: 'alert warn' }, icon('alert'), t('Kết nối chưa mã hóa. Hãy dùng https://… nếu có thể.')),
+    field(t('Tên đăng nhập'), h('input', { name: 'username', autocomplete: 'username', required: true, value: setup ? 'admin' : '' })),
+    field(t('Mật khẩu'), h('input', { name: 'password', type: 'password', required: true, minlength: setup ? 8 : null, autocomplete: setup ? 'new-password' : 'current-password' })),
+    setup && field(t('Nhập lại mật khẩu'), h('input', { name: 'password2', type: 'password', required: true, autocomplete: 'new-password' })),
     err,
-    h('button', { class: 'btn primary block', type: 'submit' }, setup ? 'Tạo tài khoản' : 'Đăng nhập'),
-    status.demo && h('p', { class: 'muted center' }, 'Bản xem thử: admin / coloanas123'));
+    h('button', { class: 'btn primary block', type: 'submit' }, setup ? t('Tạo tài khoản') : t('Đăng nhập')),
+    status.demo && h('p', { class: 'muted center' }, t('Bản xem thử: admin / coloanas123')),
+    langSwitch('center'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
-    if (setup && fd.get('password') !== fd.get('password2')) { err.textContent = 'Mật khẩu nhập lại không khớp'; return; }
+    if (setup && fd.get('password') !== fd.get('password2')) { err.textContent = t('Mật khẩu nhập lại không khớp'); return; }
     const btn = form.querySelector('button[type=submit]');
     btn.disabled = true;
     err.textContent = '';
@@ -384,7 +415,7 @@ function route() {
   const [id, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
   const page = pages[id] ? id : 'overview';
   document.querySelectorAll('.sidebar a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
-  view.replaceChildren(h('p', { class: 'muted pad' }, 'Đang tải…'));
+  view.replaceChildren(h('p', { class: 'muted pad' }, t('Đang tải…')));
   const ctx = {
     params: new URLSearchParams(query),
     show: (...nodes) => { if (my === seq) view.replaceChildren(...nodes.flat().filter(Boolean)); },
@@ -399,7 +430,7 @@ window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/c
 // ---- Bảng điều khiển ----------------------------------------------------------
 function volumeList(disks) {
   const data = disks.filter((d) => !d.system).flatMap((d) => d.partitions.map((p) => ({ d, p }))).filter(({ p }) => p.mountpoint && p.total_bytes);
-  if (!data.length) return h('div', {}, h('p', { class: 'muted' }, 'Chưa có ổ dữ liệu nào được mount.'), h('a', { class: 'btn small primary', href: '#/storage' }, 'Mở Quản lý ổ đĩa'));
+  if (!data.length) return h('div', {}, h('p', { class: 'muted' }, t('Chưa có ổ dữ liệu nào được mount.')), h('a', { class: 'btn small primary', href: '#/storage' }, t('Mở Quản lý ổ đĩa')));
   return h('div', {}, data.map(({ d, p }) => {
     const u = pct(p.used_bytes, p.total_bytes);
     return h('div', { class: 'volume' },
@@ -408,7 +439,7 @@ function volumeList(disks) {
         h('strong', {}, p.label || p.name), ' ', tag(d.transport.toUpperCase(), 'accent'), ' ', tag(p.fstype || '?'),
         h('div', { class: 'meta' }, h('code', {}, p.mountpoint), ` · ${d.model || d.name}`),
         meter(u),
-        h('div', { class: 'meta' }, `Đã dùng ${fmtBytes(p.used_bytes)} · còn trống ${fmtBytes(p.total_bytes - p.used_bytes)} · tổng ${fmtBytes(p.total_bytes)}`)));
+        h('div', { class: 'meta' }, t('Đã dùng {0} · còn trống {1} · tổng {2}', fmtBytes(p.used_bytes), fmtBytes(p.total_bytes - p.used_bytes), fmtBytes(p.total_bytes)))));
   }));
 }
 
@@ -420,19 +451,19 @@ async function pageOverview({ show, every }) {
   ]);
   const level = al.some((a) => a.level === 'crit') ? 'crit' : al.some((a) => a.level === 'warn') ? 'warn' : 'ok';
   const heroText = {
-    ok: ['Hệ thống hoạt động tốt', 'Không có cảnh báo nào cần xử lý.'],
-    warn: ['Cần chú ý', `${al.filter((a) => a.level === 'warn').length} cảnh báo đang chờ bạn xem.`],
-    crit: ['Có sự cố nghiêm trọng', 'Hãy xem thông báo ngay.'],
+    ok: [t('Hệ thống hoạt động tốt'), t('Không có cảnh báo nào cần xử lý.')],
+    warn: [t('Cần chú ý'), t('{0} cảnh báo đang chờ bạn xem.', al.filter((a) => a.level === 'warn').length)],
+    crit: [t('Có sự cố nghiêm trọng'), t('Hãy xem thông báo ngay.')],
   }[level];
   const ip = net.info.interfaces.flatMap((i) => i.ipv4)[0];
   const hero = h('div', { class: `hero ${level === 'ok' ? '' : level}` },
     h('div', { class: 'hero-icon' }, icon(level === 'ok' ? 'shieldok' : 'alert', 'ico xl')),
     h('div', {}, h('h2', {}, heroText[0]), h('p', {}, heroText[1])),
     h('div', { class: 'hero-stats' },
-      h('div', {}, h('small', {}, 'Tên máy'), h('strong', {}, o.hostname)),
-      h('div', {}, h('small', {}, 'Địa chỉ IP'), h('strong', {}, ip ? ip.split('/')[0] : '—')),
-      h('div', {}, h('small', {}, 'Thời gian chạy'), h('strong', {}, fmtUptime(o.uptime_secs))),
-      h('div', {}, h('small', {}, 'Phiên bản'), h('strong', {}, `ColoaNAS ${o.version}`))));
+      h('div', {}, h('small', {}, t('Tên máy')), h('strong', {}, o.hostname)),
+      h('div', {}, h('small', {}, t('Địa chỉ IP')), h('strong', {}, ip ? ip.split('/')[0] : '—')),
+      h('div', {}, h('small', {}, t('Thời gian chạy')), h('strong', {}, fmtUptime(o.uptime_secs))),
+      h('div', {}, h('small', {}, t('Phiên bản')), h('strong', {}, `ColoaNAS ${o.version}`))));
 
   const stats = h('div', { class: 'grid cols-4' });
   const cpuChart = h('div'), netChart = h('div');
@@ -440,47 +471,47 @@ async function pageOverview({ show, every }) {
     const memUsed = s.mem_total - s.mem_available;
     const netPct = (s.net_rx_bps + s.net_tx_bps) / 125000;
     stats.replaceChildren(
-      stat({ ico: 'cpu', label: 'CPU', value: `${s.cpu_percent.toFixed(0)}%`, sub: `${s.cpu_cores} nhân · tải ${s.load[0].toFixed(2)}`, gaugePct: s.cpu_percent, href: '#/monitor' }),
-      stat({ ico: 'mem', color: 'teal', label: 'Bộ nhớ', value: fmtBytes(memUsed), sub: `trên ${fmtBytes(s.mem_total)}`, gaugePct: pct(memUsed, s.mem_total), href: '#/monitor' }),
-      stat({ ico: 'temp', color: 'orange', label: 'Nhiệt độ CPU', value: s.temp_c != null ? `${s.temp_c.toFixed(1)} °C` : '—', sub: 'hạ xung ở 80 °C', gaugePct: s.temp_c != null ? (s.temp_c / 85) * 100 : null, gaugeLabel: s.temp_c != null ? `${Math.round(s.temp_c)}°` : '' }),
-      stat({ ico: 'net', color: 'green', label: 'Mạng', value: `↓ ${fmtRate(s.net_rx_bps)}`, sub: `↑ ${fmtRate(s.net_tx_bps)}`, gaugePct: Math.min(100, netPct), gaugeLabel: `${Math.round(netPct)}%` }));
+      stat({ ico: 'cpu', label: 'CPU', value: `${s.cpu_percent.toFixed(0)}%`, sub: t('{0} nhân · tải {1}', s.cpu_cores, s.load[0].toFixed(2)), gaugePct: s.cpu_percent, href: '#/monitor' }),
+      stat({ ico: 'mem', color: 'teal', label: t('Bộ nhớ'), value: fmtBytes(memUsed), sub: t('trên {0}', fmtBytes(s.mem_total)), gaugePct: pct(memUsed, s.mem_total), href: '#/monitor' }),
+      stat({ ico: 'temp', color: 'orange', label: t('Nhiệt độ CPU'), value: s.temp_c != null ? `${s.temp_c.toFixed(1)} °C` : '—', sub: t('hạ xung ở 80 °C'), gaugePct: s.temp_c != null ? (s.temp_c / 85) * 100 : null, gaugeLabel: s.temp_c != null ? `${Math.round(s.temp_c)}°` : '' }),
+      stat({ ico: 'net', color: 'green', label: t('Mạng'), value: `↓ ${fmtRate(s.net_rx_bps)}`, sub: `↑ ${fmtRate(s.net_tx_bps)}`, gaugePct: Math.min(100, netPct), gaugeLabel: `${Math.round(netPct)}%` }));
     cpuChart.replaceChildren(sparkChart([hh.map((p) => p.cpu)], 100, (v) => `${v.toFixed(0)}%`, ['CPU']));
-    netChart.replaceChildren(sparkChart([hh.map((p) => p.rx), hh.map((p) => p.tx)], null, fmtRate, ['Nhận', 'Gửi']));
+    netChart.replaceChildren(sparkChart([hh.map((p) => p.rx), hh.map((p) => p.tx)], null, fmtRate, [t('Nhận'), t('Gửi')]));
   };
   draw(o, hist);
 
   const services = h('div', { class: 'list' }, svcs.map((s) => h('div', { class: 'list-row' },
     h('span', { class: `status-dot ${s.running ? 'ok' : 'err'}` }),
-    h('div', { class: 'grow' }, s.name, h('small', {}, s.running ? `RAM ${fmtBytes(s.rss_bytes)}` : 'đã dừng')))));
+    h('div', { class: 'grow' }, t(s.name), h('small', {}, s.running ? `RAM ${fmtBytes(s.rss_bytes)}` : t('đã dừng'))))));
   const alertsBox = al.length
-    ? h('div', { class: 'list' }, al.map((a) => h('a', { class: 'list-row notif-item', href: `#/${a.page || 'overview'}` }, alertChip(a), h('div', { class: 'grow' }, h('strong', {}, a.title), h('small', {}, a.detail)))))
-    : h('div', { class: 'list-row' }, h('span', { class: 'chip green' }, icon('shieldok')), h('div', { class: 'grow' }, 'Không có thông báo', h('small', {}, 'Mọi thứ đều ổn.')));
+    ? h('div', { class: 'list' }, al.map((a) => h('a', { class: 'list-row notif-item', href: `#/${a.page || 'overview'}` }, alertChip(a), h('div', { class: 'grow' }, h('strong', {}, tmsg(a, 'title')), h('small', {}, tmsg(a, 'detail'))))))
+    : h('div', { class: 'list-row' }, h('span', { class: 'chip green' }, icon('shieldok')), h('div', { class: 'grow' }, t('Không có thông báo'), h('small', {}, t('Mọi thứ đều ổn.'))));
   const on = upd.online || {};
   const updBox = h('div', {},
     kvList([
-      ['Đang chạy', `v${o.version}`],
-      ['Bản mới nhất', on.latest ? `v${on.latest}` : 'chưa kiểm tra'],
-      ['Tự động', { install: 'Tự cài + khởi động lại', notify: 'Chỉ thông báo', off: 'Tắt' }[upd.auto_update] || '—'],
+      [t('Đang chạy'), `v${o.version}`],
+      [t('Bản mới nhất'), on.latest ? `v${on.latest}` : t('chưa kiểm tra')],
+      [t('Tự động'), { install: t('Tự cài + khởi động lại'), notify: t('Chỉ thông báo'), off: t('Tắt') }[upd.auto_update] || '—'],
     ]),
-    h('div', { class: 'row-actions left' }, on.available ? h('a', { class: 'btn small primary', href: '#/update' }, `Cập nhật lên v${on.latest}`) : h('a', { class: 'btn small', href: '#/update' }, 'Quản lý cập nhật')));
-  const logText = (logs.lines || []).slice(-8).map((l) => l.replace(/^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+/, '')).join('\n') || '(trống)';
+    h('div', { class: 'row-actions left' }, on.available ? h('a', { class: 'btn small primary', href: '#/update' }, t('Cập nhật lên v{0}', on.latest)) : h('a', { class: 'btn small', href: '#/update' }, t('Quản lý cập nhật'))));
+  const logText = (logs.lines || []).slice(-8).map((l) => l.replace(/^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+/, '')).join('\n') || t('(trống)');
 
   show(
-    pageHead('Bảng điều khiển', `Chào mừng trở lại, ${$('#user-name').textContent || 'admin'}.`),
+    pageHead(t('Bảng điều khiển'), t('Chào mừng trở lại, {0}.', $('#user-name').textContent || 'admin')),
     h('div', { class: 'dash' },
       h('div', { class: 'w-8' }, hero, h('div', { class: 'mb' }), stats),
-      h('section', { class: 'panel w-4' }, h('header', {}, h('h2', {}, icon('bell'), 'Thông báo')), h('div', { class: 'body' }, alertsBox)),
-      h('div', { class: 'w-6' }, panel('Tải CPU (10 phút)', cpuChart, h('a', { class: 'btn small', href: '#/monitor' }, 'Chi tiết'), 'cpu')),
-      h('div', { class: 'w-6' }, panel('Lưu lượng mạng', netChart, null, 'net')),
-      h('div', { class: 'w-6' }, panel('Ổ lưu trữ', volumeList(d.disks), h('a', { class: 'btn small', href: '#/storage' }, 'Quản lý'), 'storage')),
-      h('div', { class: 'w-3' }, panel('Dịch vụ', services, null, 'services')),
-      h('div', { class: 'w-3' }, panel('Cập nhật', updBox, null, 'update')),
-      h('div', { class: 'w-6' }, panel('Thông tin hệ thống', kvList([
-        ['Phần cứng', o.model || '—'], ['Kernel', o.kernel], ['Bộ nhớ đệm', fmtBytes(o.mem_cached)],
-        ['Swap (zram)', o.swap_total ? `${fmtBytes(o.swap_total - o.swap_free)} / ${fmtBytes(o.swap_total)}` : 'tắt'],
-        ['RAM của coloanasd', fmtBytes(o.daemon_rss)],
+      h('section', { class: 'panel w-4' }, h('header', {}, h('h2', {}, icon('bell'), t('Thông báo'))), h('div', { class: 'body' }, alertsBox)),
+      h('div', { class: 'w-6' }, panel(t('Tải CPU (10 phút)'), cpuChart, h('a', { class: 'btn small', href: '#/monitor' }, t('Chi tiết')), 'cpu')),
+      h('div', { class: 'w-6' }, panel(t('Lưu lượng mạng'), netChart, null, 'net')),
+      h('div', { class: 'w-6' }, panel(t('Ổ lưu trữ'), volumeList(d.disks), h('a', { class: 'btn small', href: '#/storage' }, t('Quản lý')), 'storage')),
+      h('div', { class: 'w-3' }, panel(t('Dịch vụ'), services, null, 'services')),
+      h('div', { class: 'w-3' }, panel(t('Cập nhật'), updBox, null, 'update')),
+      h('div', { class: 'w-6' }, panel(t('Thông tin hệ thống'), kvList([
+        [t('Phần cứng'), o.model || '—'], ['Kernel', o.kernel], [t('Bộ nhớ đệm'), fmtBytes(o.mem_cached)],
+        ['Swap (zram)', o.swap_total ? `${fmtBytes(o.swap_total - o.swap_free)} / ${fmtBytes(o.swap_total)}` : t('tắt')],
+        [t('RAM của coloanasd'), fmtBytes(o.daemon_rss)],
       ]), null, 'info')),
-      h('div', { class: 'w-6' }, panel('Hoạt động gần đây', h('pre', { class: 'log-mini' }, logText), h('a', { class: 'btn small', href: '#/logs' }, 'Xem nhật ký'), 'logs'))),
+      h('div', { class: 'w-6' }, panel(t('Hoạt động gần đây'), h('pre', { class: 'log-mini' }, logText), h('a', { class: 'btn small', href: '#/logs' }, t('Xem nhật ký')), 'logs'))),
   );
   every(async () => {
     const [s, hh] = await Promise.all([api('/api/system/overview'), api('/api/system/history')]);
@@ -505,35 +536,35 @@ async function pageMonitor({ show, every }) {
     segbar.append(a, b);
     body.replaceChildren(
       h('div', { class: 'grid cols-4 mb' },
-        stat({ ico: 'cpu', label: 'CPU', value: `${s.cpu_percent.toFixed(1)}%`, sub: `tải ${s.load.map((x) => x.toFixed(2)).join(' · ')}`, gaugePct: s.cpu_percent }),
-        stat({ ico: 'mem', color: 'teal', label: 'Bộ nhớ', value: fmtBytes(memUsed), sub: `${pct(memUsed, s.mem_total)}% của ${fmtBytes(s.mem_total)}`, gaugePct: pct(memUsed, s.mem_total) }),
-        stat({ ico: 'temp', color: 'orange', label: 'Nhiệt độ', value: s.temp_c != null ? `${s.temp_c.toFixed(1)} °C` : '—', sub: 'Pi 3B hạ xung ở 80 °C', gaugePct: s.temp_c != null ? (s.temp_c / 85) * 100 : null, gaugeLabel: s.temp_c != null ? `${Math.round(s.temp_c)}°` : '' }),
-        stat({ ico: 'storage', color: 'green', label: 'Ổ đĩa (đọc)', value: fmtRate(disks.reduce((x, y) => x + y.read_bps, 0)), sub: `ghi ${fmtRate(disks.reduce((x, y) => x + y.write_bps, 0))}` })),
+        stat({ ico: 'cpu', label: 'CPU', value: `${s.cpu_percent.toFixed(1)}%`, sub: t('tải {0}', s.load.map((x) => x.toFixed(2)).join(' · ')), gaugePct: s.cpu_percent }),
+        stat({ ico: 'mem', color: 'teal', label: t('Bộ nhớ'), value: fmtBytes(memUsed), sub: t('{0}% của {1}', pct(memUsed, s.mem_total), fmtBytes(s.mem_total)), gaugePct: pct(memUsed, s.mem_total) }),
+        stat({ ico: 'temp', color: 'orange', label: t('Nhiệt độ'), value: s.temp_c != null ? `${s.temp_c.toFixed(1)} °C` : '—', sub: t('Pi 3B hạ xung ở 80 °C'), gaugePct: s.temp_c != null ? (s.temp_c / 85) * 100 : null, gaugeLabel: s.temp_c != null ? `${Math.round(s.temp_c)}°` : '' }),
+        stat({ ico: 'storage', color: 'green', label: t('Ổ đĩa (đọc)'), value: fmtRate(disks.reduce((x, y) => x + y.read_bps, 0)), sub: t('ghi {0}', fmtRate(disks.reduce((x, y) => x + y.write_bps, 0))) })),
       h('div', { class: 'grid cols-2 mb' },
         panel('CPU', [
-          sparkChart([hist.map((p) => p.cpu)], 100, (v) => `${v.toFixed(0)}%`, ['Tổng'], true),
-          cores.length > 0 && h('div', { class: 'bars' }, h('div', { class: 'muted pad' }, 'Từng nhân'),
-            cores.map((c, i) => h('div', { class: 'bar-row' }, h('span', {}, `Nhân ${i}`), meter(c, 'accent'), h('span', {}, `${c.toFixed(0)}%`)))),
+          sparkChart([hist.map((p) => p.cpu)], 100, (v) => `${v.toFixed(0)}%`, [t('Tổng')], true),
+          cores.length > 0 && h('div', { class: 'bars' }, h('div', { class: 'muted pad' }, t('Từng nhân')),
+            cores.map((c, i) => h('div', { class: 'bar-row' }, h('span', {}, t('Nhân {0}', i)), meter(c, 'accent'), h('span', {}, `${c.toFixed(0)}%`)))),
         ], null, 'cpu'),
-        panel('Bộ nhớ', [
-          sparkChart([hist.map((p) => p.mem)], s.mem_total, fmtBytes, ['Đang dùng'], true),
-          h('div', { class: 'muted pad' }, 'Phân bổ RAM'),
+        panel(t('Bộ nhớ'), [
+          sparkChart([hist.map((p) => p.mem)], s.mem_total, fmtBytes, [t('Đang dùng')], true),
+          h('div', { class: 'muted pad' }, t('Phân bổ RAM')),
           segbar,
           h('div', { class: 'legend' },
-            h('span', {}, h('i', { class: 's0' }), 'Đang dùng ', h('b', {}, fmtBytes(memUsed))),
-            h('span', {}, h('i', { class: 's1' }), 'Bộ đệm ', h('b', {}, fmtBytes(s.mem_cached))),
+            h('span', {}, h('i', { class: 's0' }), t('Đang dùng '), h('b', {}, fmtBytes(memUsed))),
+            h('span', {}, h('i', { class: 's1' }), t('Bộ đệm '), h('b', {}, fmtBytes(s.mem_cached))),
             h('span', {}, h('i', { class: 's2' }), 'Swap zram ', h('b', {}, `${fmtBytes(swapUsed)} / ${fmtBytes(s.swap_total)}`))),
         ], null, 'mem')),
       h('div', { class: 'grid cols-2' },
-        panel('Mạng', sparkChart([hist.map((p) => p.rx), hist.map((p) => p.tx)], null, fmtRate, ['Nhận', 'Gửi'], true), null, 'net'),
-        panel('Ổ đĩa', [
-          sparkChart([hist.map((p) => p.dr || 0), hist.map((p) => p.dw || 0)], null, fmtRate, ['Đọc', 'Ghi'], true),
-          table(['Ổ', 'Đọc', 'Ghi'], disks.map((x) => [h('code', {}, x.name), fmtRate(x.read_bps), fmtRate(x.write_bps)]), 'Không có ổ nào'),
+        panel(t('Mạng'), sparkChart([hist.map((p) => p.rx), hist.map((p) => p.tx)], null, fmtRate, [t('Nhận'), t('Gửi')], true), null, 'net'),
+        panel(t('Ổ đĩa'), [
+          sparkChart([hist.map((p) => p.dr || 0), hist.map((p) => p.dw || 0)], null, fmtRate, [t('Đọc'), t('Ghi')], true),
+          table([t('Ổ'), t('Đọc'), t('Ghi')], disks.map((x) => [h('code', {}, x.name), fmtRate(x.read_bps), fmtRate(x.write_bps)]), t('Không có ổ nào')),
         ], null, 'storage')));
   };
   const [s, hist] = await Promise.all([api('/api/system/overview'), api('/api/system/history')]);
   draw(s, hist);
-  show(pageHead('Giám sát tài nguyên', 'Cập nhật mỗi 3 giây · lịch sử 10 phút'), body);
+  show(pageHead(t('Giám sát tài nguyên'), t('Cập nhật mỗi 3 giây · lịch sử 10 phút')), body);
   every(async () => {
     const [s2, h2] = await Promise.all([api('/api/system/overview'), api('/api/system/history')]);
     draw(s2, h2);
@@ -542,26 +573,26 @@ async function pageMonitor({ show, every }) {
 
 // ---- Quản lý ổ đĩa -----------------------------------------------------------
 function smartTag(s) {
-  if (!s) return tag('SMART: chưa đọc');
-  if (!s.available) return tag('SMART: không hỗ trợ');
-  if (s.passed === false) return tag('SMART: LỖI', 'err');
+  if (!s) return tag(t('SMART: chưa đọc'));
+  if (!s.available) return tag(t('SMART: không hỗ trợ'));
+  if (s.passed === false) return tag(t('SMART: LỖI'), 'err');
   const bad = (s.reallocated || 0) + (s.pending || 0) + (s.uncorrectable || 0);
-  return bad ? tag(`SMART: ${bad} sector lỗi`, 'warn') : tag('SMART: tốt', 'ok');
+  return bad ? tag(t('SMART: {0} sector lỗi', bad), 'warn') : tag(t('SMART: tốt'), 'ok');
 }
 
 async function smartDialog(disk) {
-  const box = h('div', {}, h('p', { class: 'muted' }, 'Đang đọc SMART…'));
+  const box = h('div', {}, h('p', { class: 'muted' }, t('Đang đọc SMART…')));
   const p = modal(`SMART — ${disk}`, [box], {});
   try {
     const s = await api(`/api/storage/smart/${encodeURIComponent(disk)}`);
     box.replaceChildren(s.available ? kvList([
-      ['Đánh giá', s.passed ? tag('PASSED', 'ok') : tag('FAILED', 'err')],
+      [t('Đánh giá'), s.passed ? tag('PASSED', 'ok') : tag('FAILED', 'err')],
       ['Model', s.model || '—'], ['Serial', s.serial || '—'],
-      ['Nhiệt độ', s.temperature_c != null ? `${s.temperature_c} °C` : '—'],
-      ['Giờ hoạt động', s.power_on_hours != null ? `${s.power_on_hours} giờ (${(s.power_on_hours / 24).toFixed(0)} ngày)` : '—'],
-      ['Sector đã thay (5)', s.reallocated ?? '—'], ['Sector chờ (197)', s.pending ?? '—'], ['Không sửa được (198)', s.uncorrectable ?? '—'],
-      s.percentage_used != null && ['Mức hao mòn (NVMe)', `${s.percentage_used}%`],
-    ]) : h('div', { class: 'alert warn' }, s.message || 'Không đọc được SMART.'));
+      [t('Nhiệt độ'), s.temperature_c != null ? `${s.temperature_c} °C` : '—'],
+      [t('Giờ hoạt động'), s.power_on_hours != null ? t('{0} giờ ({1} ngày)', s.power_on_hours, (s.power_on_hours / 24).toFixed(0)) : '—'],
+      [t('Sector đã thay (5)'), s.reallocated ?? '—'], [t('Sector chờ (197)'), s.pending ?? '—'], [t('Không sửa được (198)'), s.uncorrectable ?? '—'],
+      s.percentage_used != null && [t('Mức hao mòn (NVMe)'), `${s.percentage_used}%`],
+    ]) : h('div', { class: 'alert warn' }, tmsg(s, 'message') || t('Không đọc được SMART.')));
   } catch (e) {
     box.replaceChildren(h('div', { class: 'alert crit' }, e.message));
   }
@@ -570,28 +601,28 @@ async function smartDialog(disk) {
 
 function wipeDialog(kind, target, size, reload) {
   const isInit = kind === 'initialize';
-  return modal(isInit ? `Khởi tạo ổ ${target}` : `Format ${target} thành ext4`, [
+  return modal(isInit ? t('Khởi tạo ổ {0}', target) : t('Format {0} thành ext4', target), [
     h('div', { class: 'alert crit' }, icon('alert'), isInit
-      ? `Toàn bộ ổ /dev/${target} (${fmtBytes(size)}) sẽ bị xóa: tạo bảng phân vùng GPT mới với một phân vùng ext4.`
-      : `Toàn bộ dữ liệu trên /dev/${target} (${fmtBytes(size)}) sẽ bị xóa vĩnh viễn.`),
-    field('Nhãn ổ', h('input', { name: 'label', maxlength: 16, pattern: '[A-Za-z0-9_]*', value: 'data' }), 'Ổ sẽ được mount tại /mnt/<nhãn>.'),
-    field(`Gõ "${target}" để xác nhận`, h('input', { name: 'confirm', required: true, autocomplete: 'off' })),
+      ? t('Toàn bộ ổ /dev/{0} ({1}) sẽ bị xóa: tạo bảng phân vùng GPT mới với một phân vùng ext4.', target, fmtBytes(size))
+      : t('Toàn bộ dữ liệu trên /dev/{0} ({1}) sẽ bị xóa vĩnh viễn.', target, fmtBytes(size))),
+    field(t('Nhãn ổ'), h('input', { name: 'label', maxlength: 16, pattern: '[A-Za-z0-9_]*', value: 'data' }), t('Ổ sẽ được mount tại /mnt/<nhãn>.')),
+    field(t('Gõ "{0}" để xác nhận', target), h('input', { name: 'confirm', required: true, autocomplete: 'off' })),
   ], {
-    ok: isInit ? 'Khởi tạo' : 'Format', danger: true,
+    ok: isInit ? t('Khởi tạo') : 'Format', danger: true,
     submit: (fd) => api(`/api/storage/${kind}`, { method: 'POST', body: { device: target, label: fd.get('label') || '', confirm: fd.get('confirm') } }),
-  }).then((ok) => { if (ok) { toast(`Đã ${isInit ? 'khởi tạo' : 'format'} ${target}`); reload(); } });
+  }).then((ok) => { if (ok) { toast(isInit ? t('Đã khởi tạo {0}', target) : t('Đã format {0}', target)); reload(); } });
 }
 
 function partActions(p, reload) {
   const post = (path, body, msg) => (e) => act(e.currentTarget, () => api(path, { method: 'POST', body }), msg).then((ok) => ok && reload());
   if (p.mountpoint) {
     return h('div', { class: 'row-actions' },
-      h('a', { class: 'btn small', href: `#/files?path=${encodeURIComponent(p.mountpoint)}` }, 'Mở'),
-      h('button', { class: 'btn small', title: 'Giao toàn bộ file cho tài khoản chia sẻ (ổ mang từ máy khác sang)', onclick: post('/api/storage/fix-owner', { path: p.mountpoint }, 'Đã sửa quyền') }, 'Sửa quyền'),
-      h('button', { class: 'btn small', onclick: post('/api/storage/unmount', { device: p.name }, `Đã tháo ${p.name}`) }, 'Tháo'));
+      h('a', { class: 'btn small', href: `#/files?path=${encodeURIComponent(p.mountpoint)}` }, t('Mở')),
+      h('button', { class: 'btn small', title: t('Giao toàn bộ file cho tài khoản chia sẻ (ổ mang từ máy khác sang)'), onclick: post('/api/storage/fix-owner', { path: p.mountpoint }, t('Đã sửa quyền')) }, t('Sửa quyền')),
+      h('button', { class: 'btn small', onclick: post('/api/storage/unmount', { device: p.name }, t('Đã tháo {0}', p.name)) }, t('Tháo')));
   }
   return h('div', { class: 'row-actions' },
-    p.fstype && p.fstype !== 'swap' && h('button', { class: 'btn small primary', onclick: post('/api/storage/mount', { device: p.name }, `Đã mount ${p.name}`) }, 'Mount'),
+    p.fstype && p.fstype !== 'swap' && h('button', { class: 'btn small primary', onclick: post('/api/storage/mount', { device: p.name }, t('Đã mount {0}', p.name)) }, 'Mount'),
     h('button', { class: 'btn small danger', onclick: () => wipeDialog('format', p.name, p.size_bytes, reload) }, 'Format'));
 }
 
@@ -603,31 +634,31 @@ async function pageStorage({ show, every }) {
   const mounted = dataDisks.flatMap((d) => d.partitions).filter((p) => p.mountpoint && p.total_bytes);
   const usedAll = mounted.reduce((x, p) => x + p.used_bytes, 0), capAll = mounted.reduce((x, p) => x + p.total_bytes, 0);
   const blocks = disks.map((d) => panel(
-    `${d.name} · ${d.model || 'Không rõ model'}`,
-    table(['Phân vùng', 'Filesystem', 'Nhãn', 'Dung lượng', 'Đã dùng', 'Mount', ''], d.partitions.map((p) => [
+    `${d.name} · ${d.model || t('Không rõ model')}`,
+    table([t('Phân vùng'), 'Filesystem', t('Nhãn'), t('Dung lượng'), t('Đã dùng'), 'Mount', ''], d.partitions.map((p) => [
       h('code', {}, p.name),
-      p.fstype ? tag(p.fstype, 'accent') : h('span', { class: 'muted' }, 'không rõ'),
+      p.fstype ? tag(p.fstype, 'accent') : h('span', { class: 'muted' }, t('không rõ')),
       p.label || '—',
       fmtBytes(p.size_bytes),
       p.total_bytes ? h('div', { class: 'usage' }, meter(pct(p.used_bytes, p.total_bytes)), h('small', {}, `${fmtBytes(p.used_bytes)} / ${fmtBytes(p.total_bytes)}`)) : '—',
-      p.mountpoint ? h('code', {}, p.mountpoint) : h('span', { class: 'muted' }, 'chưa mount'),
-      d.system ? tag('hệ thống') : partActions(p, reload),
-    ]), 'Ổ chưa có phân vùng nào. Bấm "Khởi tạo" để chuẩn bị ổ.'),
+      p.mountpoint ? h('code', {}, p.mountpoint) : h('span', { class: 'muted' }, t('chưa mount')),
+      d.system ? tag(t('hệ thống')) : partActions(p, reload),
+    ]), t('Ổ chưa có phân vùng nào. Bấm "Khởi tạo" để chuẩn bị ổ.')),
     [
       h('span', { class: 'tags' }, tag(d.transport.toUpperCase()), tag(fmtBytes(d.size_bytes)), tag(d.rotational ? 'HDD' : 'SSD/Flash'),
-        d.system ? tag('Thẻ hệ thống', 'warn') : smartTag(smart[d.name])),
+        d.system ? tag(t('Thẻ hệ thống'), 'warn') : smartTag(smart[d.name])),
       !d.system && h('button', { class: 'btn small', onclick: () => smartDialog(d.name) }, 'SMART'),
-      !d.system && h('button', { class: 'btn small danger', onclick: () => wipeDialog('initialize', d.name, d.size_bytes, reload) }, 'Khởi tạo'),
+      !d.system && h('button', { class: 'btn small danger', onclick: () => wipeDialog('initialize', d.name, d.size_bytes, reload) }, t('Khởi tạo')),
     ], d.system ? 'lock' : 'storage'));
   const smartList = Object.values(smart);
   show(
-    pageHead('Quản lý ổ đĩa', 'Ổ USB chứa dữ liệu; thẻ nhớ chỉ chứa hệ điều hành. Ổ đã mount sẽ tự mount lại sau khi khởi động.', h('button', { class: 'btn', onclick: reload }, icon('refresh'), 'Làm mới')),
+    pageHead(t('Quản lý ổ đĩa'), t('Ổ USB chứa dữ liệu; thẻ nhớ chỉ chứa hệ điều hành. Ổ đã mount sẽ tự mount lại sau khi khởi động.'), h('button', { class: 'btn', onclick: reload }, icon('refresh'), t('Làm mới'))),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'storage', label: 'Ổ dữ liệu', value: String(dataDisks.length), sub: `tổng ${fmtBytes(total)}` }),
-      stat({ ico: 'folder', color: 'teal', label: 'Đang mount', value: String(mounted.length), sub: mounted.map((p) => p.mountpoint).join(', ') || 'chưa có' }),
-      stat({ ico: 'monitor', color: 'orange', label: 'Đã dùng', value: fmtBytes(usedAll), sub: `trên ${fmtBytes(capAll)}`, gaugePct: capAll ? pct(usedAll, capAll) : null }),
-      stat({ ico: 'shieldok', color: smartList.some((s) => s.passed === false) ? 'red' : 'green', label: 'Sức khỏe SMART', value: smartList.some((s) => s.passed === false) ? 'Có lỗi' : 'Tốt', sub: `${smartList.filter((s) => s.available).length} ổ hỗ trợ SMART` })),
-    blocks.length ? h('div', { class: 'grid disks' }, blocks) : h('div', { class: 'alert' }, 'Không tìm thấy ổ đĩa nào.'),
+      stat({ ico: 'storage', label: t('Ổ dữ liệu'), value: String(dataDisks.length), sub: t('tổng {0}', fmtBytes(total)) }),
+      stat({ ico: 'folder', color: 'teal', label: t('Đang mount'), value: String(mounted.length), sub: mounted.map((p) => p.mountpoint).join(', ') || t('chưa có') }),
+      stat({ ico: 'monitor', color: 'orange', label: t('Đã dùng'), value: fmtBytes(usedAll), sub: t('trên {0}', fmtBytes(capAll)), gaugePct: capAll ? pct(usedAll, capAll) : null }),
+      stat({ ico: 'shieldok', color: smartList.some((s) => s.passed === false) ? 'red' : 'green', label: t('Sức khỏe SMART'), value: smartList.some((s) => s.passed === false) ? t('Có lỗi') : t('Tốt'), sub: t('{0} ổ hỗ trợ SMART', smartList.filter((s) => s.available).length) })),
+    blocks.length ? h('div', { class: 'grid disks' }, blocks) : h('div', { class: 'alert' }, t('Không tìm thấy ổ đĩa nào.')),
   );
   const sig = (ds) => JSON.stringify(ds.map((x) => [x.name, x.partitions.map((p) => [p.name, p.fstype, p.mountpoint])]));
   const before = sig(disks);
@@ -647,18 +678,18 @@ async function pageFiles({ show, params }) {
   const data = await api(`/api/files?path=${encodeURIComponent(path)}`);
   if (data.roots) {
     show(
-      pageHead('Trình quản lý tệp', 'Duyệt, tải lên, tải xuống và quản lý file trên các ổ dữ liệu.', h('a', { class: 'btn', href: '#/files?trash=1' }, icon('trash'), 'Thùng rác')),
+      pageHead(t('Trình quản lý tệp'), t('Duyệt, tải lên, tải xuống và quản lý file trên các ổ dữ liệu.'), h('a', { class: 'btn', href: '#/files?trash=1' }, icon('trash'), t('Thùng rác'))),
       data.roots.length
         ? h('div', { class: 'grid cols-3' }, data.roots.map((r) => h('a', { class: 'stat', href: `#/files?path=${encodeURIComponent(r.path)}` },
           h('span', { class: 'chip' }, icon('storage', 'ico lg')),
-          h('div', { class: 'stat-main' }, h('div', { class: 'stat-label' }, 'Ổ dữ liệu'), h('div', { class: 'stat-value' }, r.name), meter(pct(r.used, r.total)),
-            h('div', { class: 'stat-sub' }, `Còn trống ${fmtBytes(r.avail)} / ${fmtBytes(r.total)}`)))))
-        : h('div', { class: 'alert' }, 'Chưa có ổ dữ liệu nào được mount. Vào ', h('a', { href: '#/storage' }, 'Quản lý ổ đĩa'), ' để mount.'),
+          h('div', { class: 'stat-main' }, h('div', { class: 'stat-label' }, t('Ổ dữ liệu')), h('div', { class: 'stat-value' }, r.name), meter(pct(r.used, r.total)),
+            h('div', { class: 'stat-sub' }, t('Còn trống {0} / {1}', fmtBytes(r.avail), fmtBytes(r.total)))))))
+        : h('div', { class: 'alert' }, t('Chưa có ổ dữ liệu nào được mount. Vào '), h('a', { href: '#/storage' }, t('Quản lý ổ đĩa')), t(' để mount.')),
     );
     return;
   }
 
-  const crumbs = [h('a', { href: '#/files' }, 'Ổ dữ liệu')];
+  const crumbs = [h('a', { href: '#/files' }, t('Ổ dữ liệu'))];
   let acc = data.mount;
   crumbs.push('›', h('a', { href: `#/files?path=${encodeURIComponent(acc)}` }, baseName(data.mount)));
   for (const seg of data.path.slice(data.mount.length).split('/').filter(Boolean)) {
@@ -667,11 +698,11 @@ async function pageFiles({ show, params }) {
   }
 
   const selected = new Set();
-  const delLabel = h('span', {}, 'Xóa');
+  const delLabel = h('span', {}, t('Xóa'));
   const delBtn = h('button', { class: 'btn danger', disabled: true }, icon('trash'), delLabel);
-  const updateSel = () => { delBtn.disabled = !selected.size; delLabel.textContent = selected.size ? `Xóa (${selected.size})` : 'Xóa'; };
-  delBtn.addEventListener('click', () => confirmDialog('Chuyển vào thùng rác', `Chuyển ${selected.size} mục vào thùng rác? Có thể khôi phục trong 30 ngày.`, 'Xóa',
-    () => api('/api/files/delete', { method: 'POST', body: { paths: [...selected] } })).then((ok) => { if (ok) { toast('Đã chuyển vào thùng rác'); reload(); } }));
+  const updateSel = () => { delBtn.disabled = !selected.size; delLabel.textContent = selected.size ? t('Xóa ({0})', selected.size) : t('Xóa'); };
+  delBtn.addEventListener('click', () => confirmDialog(t('Chuyển vào thùng rác'), t('Chuyển {0} mục vào thùng rác? Có thể khôi phục trong 30 ngày.', selected.size), t('Xóa'),
+    () => api('/api/files/delete', { method: 'POST', body: { paths: [...selected] } })).then((ok) => { if (ok) { toast(t('Đã chuyển vào thùng rác')); reload(); } }));
 
   const fileInput = h('input', { type: 'file', multiple: true, hidden: true });
   const progress = h('div', { class: 'upload-progress' });
@@ -686,7 +717,7 @@ async function pageFiles({ show, params }) {
         await uploadFile(url, f, (x) => row.replaceChildren(h('small', {}, `${f.name} — ${Math.round(x * 100)}%`), meter(x * 100, 'accent')));
         row.remove();
       } catch (e) {
-        if (/đã tồn tại/.test(e.message) && confirm(`"${f.name}" đã tồn tại. Ghi đè?`)) {
+        if (e.code === 'files.exists' && confirm(t('"{0}" đã tồn tại. Ghi đè?', f.name))) {
           await uploadFile(`${url}&overwrite=1`, f).then(() => row.remove()).catch((e2) => { toast(e2.message, 'err'); row.remove(); });
         } else {
           toast(`${f.name}: ${e.message}`, 'err');
@@ -694,34 +725,34 @@ async function pageFiles({ show, params }) {
         }
       }
     }
-    toast('Tải lên xong');
+    toast(t('Tải lên xong'));
     reload();
   });
-  const mkdirBtn = h('button', { class: 'btn', onclick: () => modal('Thư mục mới', [field('Tên', h('input', { name: 'name', required: true, maxlength: 255 }))], {
-    ok: 'Tạo', submit: (fd) => api('/api/files/mkdir', { method: 'POST', body: { path: data.path, name: fd.get('name') } }),
-  }).then((ok) => ok && reload()) }, icon('plus'), 'Thư mục mới');
+  const mkdirBtn = h('button', { class: 'btn', onclick: () => modal(t('Thư mục mới'), [field(t('Tên'), h('input', { name: 'name', required: true, maxlength: 255 }))], {
+    ok: t('Tạo'), submit: (fd) => api('/api/files/mkdir', { method: 'POST', body: { path: data.path, name: fd.get('name') } }),
+  }).then((ok) => ok && reload()) }, icon('plus'), t('Thư mục mới'));
 
   const rows = data.entries.map((e) => {
     const full = joinPath(data.path, e.name);
-    const cb = h('input', { type: 'checkbox', 'aria-label': `Chọn ${e.name}`, onchange: (ev) => { ev.target.checked ? selected.add(full) : selected.delete(full); updateSel(); } });
+    const cb = h('input', { type: 'checkbox', 'aria-label': t('Chọn {0}', e.name), onchange: (ev) => { ev.target.checked ? selected.add(full) : selected.delete(full); updateSel(); } });
     const name = e.dir
       ? h('a', { href: `#/files?path=${encodeURIComponent(full)}`, class: 'file-name' }, h('span', { class: 'chip' }, icon('folder')), e.name)
       : h('a', { href: `/api/files/download?path=${encodeURIComponent(full)}`, class: 'file-name', download: e.name }, h('span', { class: 'chip gray' }, icon('file')), e.name);
     return [cb, h('span', {}, name, e.symlink && ' ', e.symlink && tag('link')), e.dir ? '—' : fmtBytes(e.size), fmtDate(e.mtime),
       h('div', { class: 'row-actions' },
-        h('button', { class: 'btn small', onclick: () => modal(`Đổi tên ${e.name}`, [field('Tên mới', h('input', { name: 'name', value: e.name, required: true, maxlength: 255 }))], {
-          ok: 'Đổi tên', submit: (fd) => api('/api/files/rename', { method: 'POST', body: { path: full, name: fd.get('name') } }),
-        }).then((ok) => ok && reload()) }, 'Đổi tên'))];
+        h('button', { class: 'btn small', onclick: () => modal(t('Đổi tên {0}', e.name), [field(t('Tên mới'), h('input', { name: 'name', value: e.name, required: true, maxlength: 255 }))], {
+          ok: t('Đổi tên'), submit: (fd) => api('/api/files/rename', { method: 'POST', body: { path: full, name: fd.get('name') } }),
+        }).then((ok) => ok && reload()) }, t('Đổi tên')))];
   });
 
   show(
-    pageHead('Trình quản lý tệp', null, [mkdirBtn, h('button', { class: 'btn primary', onclick: () => fileInput.click() }, icon('upload'), 'Tải lên'), delBtn,
-      h('a', { class: 'btn', href: '#/files?trash=1' }, icon('trash'), 'Thùng rác')]),
+    pageHead(t('Trình quản lý tệp'), null, [mkdirBtn, h('button', { class: 'btn primary', onclick: () => fileInput.click() }, icon('upload'), t('Tải lên')), delBtn,
+      h('a', { class: 'btn', href: '#/files?trash=1' }, icon('trash'), t('Thùng rác'))]),
     h('div', { class: 'crumbs' }, crumbs), fileInput, progress,
-    panel(data.path, table(['', 'Tên', 'Kích thước', 'Sửa đổi', ''], [
-      data.path !== data.mount && [h('span'), h('a', { href: '#', class: 'file-name', onclick: (ev) => { ev.preventDefault(); go(parentOf(data.path)); } }, '⬆ Lên thư mục cha'), '', '', ''],
+    panel(data.path, table(['', t('Tên'), t('Kích thước'), t('Sửa đổi'), ''], [
+      data.path !== data.mount && [h('span'), h('a', { href: '#', class: 'file-name', onclick: (ev) => { ev.preventDefault(); go(parentOf(data.path)); } }, t('⬆ Lên thư mục cha')), '', '', ''],
       ...rows,
-    ].filter(Boolean), 'Thư mục trống'), null, 'folder'),
+    ].filter(Boolean), t('Thư mục trống')), null, 'folder'),
   );
 }
 
@@ -731,16 +762,16 @@ async function pageTrash({ show }) {
   const rows = items.map((it) => [
     h('span', { class: 'file-name' }, h('span', { class: 'chip gray' }, icon(it.dir ? 'folder' : 'file')), it.name), h('code', {}, it.original), it.dir ? '—' : fmtBytes(it.size), fmtDate(it.deleted_at),
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api('/api/trash/restore', { method: 'POST', body: { mount: it.mount, id: it.id } }), 'Đã khôi phục').then((ok) => ok && reload()) }, 'Khôi phục'),
-      h('button', { class: 'btn small danger', onclick: () => confirmDialog('Xóa vĩnh viễn', `Xóa vĩnh viễn "${it.name}"? Không thể hoàn tác.`, 'Xóa vĩnh viễn',
-        () => api('/api/trash/purge', { method: 'POST', body: { mount: it.mount, id: it.id } })).then((ok) => ok && reload()) }, 'Xóa hẳn')),
+      h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api('/api/trash/restore', { method: 'POST', body: { mount: it.mount, id: it.id, lang: I18N.lang } }), t('Đã khôi phục')).then((ok) => ok && reload()) }, t('Khôi phục')),
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('Xóa vĩnh viễn'), t('Xóa vĩnh viễn "{0}"? Không thể hoàn tác.', it.name), t('Xóa vĩnh viễn'),
+        () => api('/api/trash/purge', { method: 'POST', body: { mount: it.mount, id: it.id } })).then((ok) => ok && reload()) }, t('Xóa hẳn'))),
   ]);
   show(
-    pageHead('Thùng rác', 'File xóa từ trình quản lý tệp được giữ 30 ngày. (File xóa qua SMB sẽ mất ngay — ksmbd không có thùng rác.)', [
-      h('a', { class: 'btn', href: '#/files' }, '← Tệp'),
-      items.length > 0 && h('button', { class: 'btn danger', onclick: () => confirmDialog('Dọn thùng rác', `Xóa vĩnh viễn ${items.length} mục?`, 'Dọn sạch',
-        () => api('/api/trash/purge', { method: 'POST', body: {} })).then((ok) => ok && reload()) }, icon('trash'), 'Dọn sạch')]),
-    panel('Đã xóa', table(['Tên', 'Vị trí cũ', 'Kích thước', 'Xóa lúc', ''], rows, 'Thùng rác trống'), null, 'trash'),
+    pageHead(t('Thùng rác'), t('File xóa từ trình quản lý tệp được giữ 30 ngày. (File xóa qua SMB sẽ mất ngay — ksmbd không có thùng rác.)'), [
+      h('a', { class: 'btn', href: '#/files' }, t('← Tệp')),
+      items.length > 0 && h('button', { class: 'btn danger', onclick: () => confirmDialog(t('Dọn thùng rác'), t('Xóa vĩnh viễn {0} mục?', items.length), t('Dọn sạch'),
+        () => api('/api/trash/purge', { method: 'POST', body: {} })).then((ok) => ok && reload()) }, icon('trash'), t('Dọn sạch'))]),
+    panel(t('Đã xóa'), table([t('Tên'), t('Vị trí cũ'), t('Kích thước'), t('Xóa lúc'), ''], rows, t('Thùng rác trống')), null, 'trash'),
   );
 }
 
@@ -749,51 +780,51 @@ async function shareDialog(s, data, mounts, reload) {
   const editing = !!s;
   s = s || { name: '', path: mounts[0] ? `${mounts[0]}/share` : '/mnt/', comment: '', read_only: false, guest_ok: false, users: [], nfs: false, nfs_clients: '192.168.1.0/24' };
   const access = Object.fromEntries(s.users.map((u) => [u.name, u.access]));
-  const ok = await modal(editing ? `Sửa chia sẻ ${s.name}` : 'Tạo thư mục chia sẻ', [
-    field('Tên chia sẻ', h('input', { name: 'name', value: s.name, required: true, maxlength: 32, pattern: '[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*', readonly: editing })),
-    field('Thư mục', h('input', { name: 'path', value: s.path, required: true, list: 'mount-list' }), 'Nằm trên ổ đã mount, ví dụ /mnt/data/phim. Thư mục chưa có sẽ được tạo.'),
+  const ok = await modal(editing ? t('Sửa chia sẻ {0}', s.name) : t('Tạo thư mục chia sẻ'), [
+    field(t('Tên chia sẻ'), h('input', { name: 'name', value: s.name, required: true, maxlength: 32, pattern: '[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*', readonly: editing })),
+    field(t('Thư mục'), h('input', { name: 'path', value: s.path, required: true, list: 'mount-list' }), t('Nằm trên ổ đã mount, ví dụ /mnt/data/phim. Thư mục chưa có sẽ được tạo.')),
     h('datalist', { id: 'mount-list' }, mounts.map((m) => h('option', { value: m }))),
-    field('Mô tả', h('input', { name: 'comment', value: s.comment, maxlength: 80 })),
-    check('read_only', 'Mặc định chỉ đọc', s.read_only),
-    check('guest_ok', 'Cho khách truy cập (không cần mật khẩu)', s.guest_ok),
+    field(t('Mô tả'), h('input', { name: 'comment', value: s.comment, maxlength: 80 })),
+    check('read_only', t('Mặc định chỉ đọc'), s.read_only),
+    check('guest_ok', t('Cho khách truy cập (không cần mật khẩu)'), s.guest_ok),
     data.users.length
-      ? h('fieldset', {}, h('legend', {}, 'Quyền theo người dùng (để "—" hết = mọi người dùng SMB)'),
-        data.users.map((u) => h('div', { class: 'acl-row' }, h('span', {}, u), select(`acl_${u}`, [['', '—'], ['rw', 'Đọc + ghi'], ['ro', 'Chỉ đọc']], access[u] || ''))))
-      : h('p', { class: 'muted' }, 'Chưa có người dùng SMB. Hãy tạo ở bảng "Người dùng SMB" hoặc bật quyền khách.'),
-    h('fieldset', {}, h('legend', {}, 'NFS (Linux, TV box, máy ảo)'),
-      check('nfs', 'Chia sẻ qua NFS', s.nfs),
-      field('Mạng được phép', h('input', { name: 'nfs_clients', value: s.nfs_clients || '192.168.1.0/24' }), 'IP hoặc dải mạng, cách nhau bằng dấu cách.'),
-      !data.nfs_available && h('div', { class: 'alert warn' }, 'Image này chưa có NFS server.')),
+      ? h('fieldset', {}, h('legend', {}, t('Quyền theo người dùng (để "—" hết = mọi người dùng SMB)')),
+        data.users.map((u) => h('div', { class: 'acl-row' }, h('span', {}, u), select(`acl_${u}`, [['', '—'], ['rw', t('Đọc + ghi')], ['ro', t('Chỉ đọc')]], access[u] || ''))))
+      : h('p', { class: 'muted' }, t('Chưa có người dùng SMB. Hãy tạo ở bảng "Người dùng SMB" hoặc bật quyền khách.')),
+    h('fieldset', {}, h('legend', {}, t('NFS (Linux, TV box, máy ảo)')),
+      check('nfs', t('Chia sẻ qua NFS'), s.nfs),
+      field(t('Mạng được phép'), h('input', { name: 'nfs_clients', value: s.nfs_clients || '192.168.1.0/24' }), t('IP hoặc dải mạng, cách nhau bằng dấu cách.')),
+      !data.nfs_available && h('div', { class: 'alert warn' }, t('Image này chưa có NFS server.'))),
   ], {
-    ok: editing ? 'Lưu' : 'Tạo', wide: true,
+    ok: editing ? t('Lưu') : t('Tạo'), wide: true,
     submit: (fd) => api('/api/shares', { method: 'POST', body: {
       name: fd.get('name'), path: fd.get('path'), comment: fd.get('comment') || '', read_only: fd.has('read_only'), guest_ok: fd.has('guest_ok'),
       users: data.users.filter((u) => fd.get(`acl_${u}`)).map((u) => ({ name: u, access: fd.get(`acl_${u}`) })),
       nfs: fd.has('nfs'), nfs_clients: fd.get('nfs_clients') || '',
     } }),
   });
-  if (ok) { toast('Đã lưu chia sẻ'); reload(); }
+  if (ok) { toast(t('Đã lưu chia sẻ')); reload(); }
 }
 
 async function userDialog(user, reload) {
-  const ok = await modal(user ? `Đổi mật khẩu SMB của ${user}` : 'Thêm người dùng SMB', [
-    field('Tên người dùng', h('input', { name: 'username', value: user || '', required: true, maxlength: 32, pattern: '[a-z_][a-z0-9_]*(-[a-z0-9_]+)*', readonly: !!user, autocomplete: 'off' }), !user && 'Chữ thường, số, _ và -.'),
-    field('Mật khẩu', h('input', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
-    field('Nhập lại mật khẩu', h('input', { name: 'password2', type: 'password', required: true, autocomplete: 'new-password' })),
+  const ok = await modal(user ? t('Đổi mật khẩu SMB của {0}', user) : t('Thêm người dùng SMB'), [
+    field(t('Tên người dùng'), h('input', { name: 'username', value: user || '', required: true, maxlength: 32, pattern: '[a-z_][a-z0-9_]*(-[a-z0-9_]+)*', readonly: !!user, autocomplete: 'off' }), !user && t('Chữ thường, số, _ và -.')),
+    field(t('Mật khẩu'), h('input', { name: 'password', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
+    field(t('Nhập lại mật khẩu'), h('input', { name: 'password2', type: 'password', required: true, autocomplete: 'new-password' })),
   ], {
-    ok: user ? 'Đổi mật khẩu' : 'Tạo',
+    ok: user ? t('Đổi mật khẩu') : t('Tạo'),
     submit: async (fd) => {
-      if (fd.get('password') !== fd.get('password2')) throw new Error('Mật khẩu nhập lại không khớp');
+      if (fd.get('password') !== fd.get('password2')) throw new Error(t('Mật khẩu nhập lại không khớp'));
       await api('/api/smb-users', { method: 'POST', body: { username: fd.get('username'), password: fd.get('password') } });
     },
   });
-  if (ok) { toast('Đã lưu người dùng'); reload(); }
+  if (ok) { toast(t('Đã lưu người dùng')); reload(); }
 }
 
 function accessText(s) {
-  if (s.guest_ok) return tag('Khách', 'warn');
-  if (!s.users.length) return `Mọi người dùng (${s.read_only ? 'chỉ đọc' : 'đọc/ghi'})`;
-  return h('span', { class: 'tags' }, s.users.map((u) => tag(`${u.name}: ${u.access === 'rw' ? 'ghi' : 'đọc'}`, u.access === 'rw' ? 'ok' : '')));
+  if (s.guest_ok) return tag(t('Khách'), 'warn');
+  if (!s.users.length) return t('Mọi người dùng ({0})', s.read_only ? t('chỉ đọc') : t('đọc/ghi'));
+  return h('span', { class: 'tags' }, s.users.map((u) => tag(`${u.name}: ${u.access === 'rw' ? t('ghi') : t('đọc')}`, u.access === 'rw' ? 'ok' : '')));
 }
 
 async function pageShares({ show }) {
@@ -806,37 +837,37 @@ async function pageShares({ show }) {
     h('span', { class: 'tags' }, tag('SMB', 'ok'), s.nfs && tag('NFS', data.nfs_enabled ? 'ok' : '')),
     h('div', {}, h('code', {}, `\\\\${ip}\\${s.name}`), s.nfs && h('div', {}, h('code', {}, `${ip}:${s.path}`))),
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn small', onclick: () => shareDialog(s, data, mounts, reload) }, 'Sửa'),
-      h('button', { class: 'btn small danger', onclick: () => confirmDialog('Xóa chia sẻ', `Xóa chia sẻ "${s.name}"? Dữ liệu trong ${s.path} vẫn được giữ nguyên.`, 'Xóa',
-        () => api(`/api/shares/${encodeURIComponent(s.name)}`, { method: 'DELETE' })).then((ok) => ok && reload()) }, 'Xóa')),
+      h('button', { class: 'btn small', onclick: () => shareDialog(s, data, mounts, reload) }, t('Sửa')),
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('Xóa chia sẻ'), t('Xóa chia sẻ "{0}"? Dữ liệu trong {1} vẫn được giữ nguyên.', s.name, s.path), t('Xóa'),
+        () => api(`/api/shares/${encodeURIComponent(s.name)}`, { method: 'DELETE' })).then((ok) => ok && reload()) }, t('Xóa'))),
   ]);
   const userRows = data.users.map((u) => [
     h('span', { class: 'file-name' }, h('span', { class: 'avatar' }, u.slice(0, 1).toUpperCase()), h('strong', {}, u)),
     h('div', { class: 'row-actions' },
-      h('button', { class: 'btn small', onclick: () => userDialog(u, reload) }, 'Đổi mật khẩu'),
-      h('button', { class: 'btn small danger', onclick: () => confirmDialog('Xóa người dùng', `Xóa người dùng SMB "${u}"?`, 'Xóa',
-        () => api(`/api/smb-users/${encodeURIComponent(u)}`, { method: 'DELETE' })).then((ok) => ok && reload()) }, 'Xóa')),
+      h('button', { class: 'btn small', onclick: () => userDialog(u, reload) }, t('Đổi mật khẩu')),
+      h('button', { class: 'btn small danger', onclick: () => confirmDialog(t('Xóa người dùng'), t('Xóa người dùng SMB "{0}"?', u), t('Xóa'),
+        () => api(`/api/smb-users/${encodeURIComponent(u)}`, { method: 'DELETE' })).then((ok) => ok && reload()) }, t('Xóa'))),
   ]);
   const nfsToggle = h('label', { class: 'check' },
     h('input', { type: 'checkbox', checked: data.nfs_enabled, disabled: !data.nfs_available,
-      onchange: (e) => act(null, () => api('/api/nfs', { method: 'POST', body: { enabled: e.target.checked } }), e.target.checked ? 'Đã bật NFS' : 'Đã tắt NFS').then((ok) => ok ? reload() : (e.target.checked = !e.target.checked)) }),
+      onchange: (e) => act(null, () => api('/api/nfs', { method: 'POST', body: { enabled: e.target.checked } }), e.target.checked ? t('Đã bật NFS') : t('Đã tắt NFS')).then((ok) => ok ? reload() : (e.target.checked = !e.target.checked)) }),
     h('span', {}, 'NFS server'));
   show(
-    pageHead('Thư mục chia sẻ', 'Chia sẻ qua SMB (Windows, macOS, điện thoại) và NFS (Linux).', h('button', { class: 'btn primary', onclick: () => shareDialog(null, data, mounts, reload) }, icon('plus'), 'Tạo chia sẻ')),
-    !mounts.length && h('div', { class: 'alert warn' }, icon('alert'), h('span', {}, 'Chưa có ổ dữ liệu nào được mount. Vào ', h('a', { href: '#/storage' }, 'Quản lý ổ đĩa'), ' để mount trước.')),
+    pageHead(t('Thư mục chia sẻ'), t('Chia sẻ qua SMB (Windows, macOS, điện thoại) và NFS (Linux).'), h('button', { class: 'btn primary', onclick: () => shareDialog(null, data, mounts, reload) }, icon('plus'), t('Tạo chia sẻ'))),
+    !mounts.length && h('div', { class: 'alert warn' }, icon('alert'), h('span', {}, t('Chưa có ổ dữ liệu nào được mount. Vào '), h('a', { href: '#/storage' }, t('Quản lý ổ đĩa')), t(' để mount trước.'))),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'share', label: 'Thư mục chia sẻ', value: String(data.shares.length), sub: `${data.shares.filter((s) => s.nfs).length} có NFS` }),
-      stat({ ico: 'key', color: 'teal', label: 'Người dùng SMB', value: String(data.users.length), sub: 'đăng nhập bằng mật khẩu riêng' }),
+      stat({ ico: 'share', label: t('Thư mục chia sẻ'), value: String(data.shares.length), sub: t('{0} có NFS', data.shares.filter((s) => s.nfs).length) }),
+      stat({ ico: 'key', color: 'teal', label: t('Người dùng SMB'), value: String(data.users.length), sub: t('đăng nhập bằng mật khẩu riêng') }),
       stat({ ico: 'network', color: 'orange', label: 'Workgroup', value: data.workgroup, sub: `\\\\${ip}` }),
-      stat({ ico: 'services', color: 'green', label: 'NFS', value: data.nfs_enabled ? 'Đang bật' : 'Tắt', sub: data.nfs_available ? 'có sẵn' : 'không có trong image' })),
-    panel('Thư mục chia sẻ', table(['Tên', 'Thư mục', 'Quyền', 'Giao thức', 'Địa chỉ', ''], shareRows, 'Chưa có thư mục chia sẻ nào.'), nfsToggle, 'share'),
+      stat({ ico: 'services', color: 'green', label: 'NFS', value: data.nfs_enabled ? t('Đang bật') : t('Tắt'), sub: data.nfs_available ? t('có sẵn') : t('không có trong image') })),
+    panel(t('Thư mục chia sẻ'), table([t('Tên'), t('Thư mục'), t('Quyền'), t('Giao thức'), t('Địa chỉ'), ''], shareRows, t('Chưa có thư mục chia sẻ nào.')), nfsToggle, 'share'),
     h('div', { class: 'grid cols-2' },
-      panel('Người dùng SMB', table(['Tên', ''], userRows, 'Chưa có người dùng SMB nào.'), h('button', { class: 'btn small primary', onclick: () => userDialog(null, reload) }, icon('plus'), 'Thêm'), 'key'),
-      panel('Cách kết nối', h('ul', { class: 'help' },
-        h('li', {}, 'Windows: File Explorer → gõ ', h('code', {}, `\\\\${ip}`)),
+      panel(t('Người dùng SMB'), table([t('Tên'), ''], userRows, t('Chưa có người dùng SMB nào.')), h('button', { class: 'btn small primary', onclick: () => userDialog(null, reload) }, icon('plus'), t('Thêm')), 'key'),
+      panel(t('Cách kết nối'), h('ul', { class: 'help' },
+        h('li', {}, t('Windows: File Explorer → gõ '), h('code', {}, `\\\\${ip}`)),
         h('li', {}, 'macOS: Finder → Go → Connect to Server → ', h('code', {}, `smb://${ip}`)),
-        h('li', {}, 'Linux: ', h('code', {}, `smb://${ip}/<tên>`), ' hoặc ', h('code', {}, `mount -t nfs ${ip}:/mnt/<ổ>/<thư mục> /mnt/x`)),
-        h('li', {}, 'Android/iOS: ứng dụng quản lý file có hỗ trợ SMB.')), null, 'info')),
+        h('li', {}, 'Linux: ', h('code', {}, t('smb://{0}/<tên>', ip)), t(' hoặc '), h('code', {}, t('mount -t nfs {0}:/mnt/<ổ>/<thư mục> /mnt/x', ip))),
+        h('li', {}, t('Android/iOS: ứng dụng quản lý file có hỗ trợ SMB.'))), null, 'info')),
   );
 }
 
@@ -845,8 +876,8 @@ function pendingBox(p, reload) {
   if (!p) return null;
   const left = Math.max(0, p.deadline - Math.floor(Date.now() / 1000));
   return h('div', { class: 'alert warn' }, icon('clock'),
-    h('span', {}, h('strong', {}, `Thay đổi ${p.kind === 'network' ? 'mạng' : 'firewall'} đang chờ xác nhận`), ` — tự hoàn tác sau ${left} giây. `),
-    h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api('/api/network/revert', { method: 'POST' }), 'Đã hoàn tác').then((ok) => ok && reload()) }, 'Hoàn tác ngay'));
+    h('span', {}, h('strong', {}, t('Thay đổi {0} đang chờ xác nhận', p.kind === 'network' ? t('mạng') : 'firewall')), t(' — tự hoàn tác sau {0} giây. ', left)),
+    h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api('/api/network/revert', { method: 'POST' }), t('Đã hoàn tác')).then((ok) => ok && reload()) }, t('Hoàn tác ngay')));
 }
 
 async function applyNetwork(body) {
@@ -854,12 +885,12 @@ async function applyNetwork(body) {
   const newIp = body.mode === 'static' ? body.address.split('/')[0] : null;
   if (!newIp || newIp === location.hostname) {
     await api('/api/network/confirm', { method: 'POST', body: { token: r.token } });
-    toast('Đã áp dụng và xác nhận cấu hình mạng');
+    toast(t('Đã áp dụng và xác nhận cấu hình mạng'));
     return;
   }
   const url = `${location.protocol}//${newIp}${location.port ? ':' + location.port : ''}/#/confirm?token=${r.token}`;
-  view.replaceChildren(panel('Đang chuyển sang IP mới', h('div', {},
-    h('p', {}, 'NAS đang đổi sang địa chỉ mới. Mở liên kết dưới đây và bấm Xác nhận trong vòng 2 phút, nếu không NAS sẽ tự quay về cấu hình cũ.'),
+  view.replaceChildren(panel(t('Đang chuyển sang IP mới'), h('div', {},
+    h('p', {}, t('NAS đang đổi sang địa chỉ mới. Mở liên kết dưới đây và bấm Xác nhận trong vòng 2 phút, nếu không NAS sẽ tự quay về cấu hình cũ.')),
     h('p', {}, h('a', { href: url, class: 'btn primary' }, url))), null, 'network'));
 }
 
@@ -868,21 +899,21 @@ async function pageNetwork({ show }) {
   const reload = () => route();
   const c = n.config;
   const hostForm = h('form', { class: 'inline-form' },
-    h('input', { name: 'hostname', value: n.info.hostname, required: true, maxlength: 63, pattern: '[A-Za-z0-9]+(-[A-Za-z0-9]+)*', 'aria-label': 'Tên máy' }),
-    h('button', { class: 'btn primary', type: 'submit' }, 'Lưu'));
+    h('input', { name: 'hostname', value: n.info.hostname, required: true, maxlength: 63, pattern: '[A-Za-z0-9]+(-[A-Za-z0-9]+)*', 'aria-label': t('Tên máy') }),
+    h('button', { class: 'btn primary', type: 'submit' }, t('Lưu')));
   hostForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const hostname = new FormData(hostForm).get('hostname');
-    if (await act(hostForm.querySelector('button'), () => api('/api/network/hostname', { method: 'POST', body: { hostname } }), 'Đã đổi tên máy')) reload();
+    if (await act(hostForm.querySelector('button'), () => api('/api/network/hostname', { method: 'POST', body: { hostname } }), t('Đã đổi tên máy'))) reload();
   });
   const ipForm = h('form', {},
-    field('Cấp địa chỉ', select('mode', [['dhcp', 'Tự động (DHCP)'], ['static', 'IP tĩnh']], c.mode)),
+    field(t('Cấp địa chỉ'), select('mode', [['dhcp', t('Tự động (DHCP)')], ['static', t('IP tĩnh')]], c.mode)),
     h('div', { class: 'static-fields' },
-      field('Địa chỉ IP / prefix', h('input', { name: 'address', value: c.address, placeholder: '192.168.1.50/24' })),
+      field(t('Địa chỉ IP / prefix'), h('input', { name: 'address', value: c.address, placeholder: '192.168.1.50/24' })),
       field('Gateway', h('input', { name: 'gateway', value: c.gateway, placeholder: '192.168.1.1' })),
       field('DNS', h('input', { name: 'dns', value: (c.dns || []).join(' '), placeholder: '1.1.1.1 8.8.8.8' }))),
-    h('p', { class: 'muted' }, 'Nếu cấu hình mới làm mất kết nối, NAS tự quay về cấu hình cũ sau 2 phút.'),
-    h('button', { class: 'btn primary', type: 'submit' }, 'Áp dụng'));
+    h('p', { class: 'muted' }, t('Nếu cấu hình mới làm mất kết nối, NAS tự quay về cấu hình cũ sau 2 phút.')),
+    h('button', { class: 'btn primary', type: 'submit' }, t('Áp dụng')));
   const staticBox = $('.static-fields', ipForm);
   const syncMode = () => { staticBox.hidden = ipForm.mode.value !== 'static'; };
   ipForm.mode.addEventListener('change', syncMode);
@@ -895,17 +926,17 @@ async function pageNetwork({ show }) {
   });
   const eth = n.info.interfaces[0];
   show(
-    pageHead('Mạng', 'Địa chỉ IP, card mạng, DNS và tên máy.'),
+    pageHead(t('Mạng'), t('Địa chỉ IP, card mạng, DNS và tên máy.')),
     pendingBox(n.pending, reload),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'network', label: 'Địa chỉ IP', value: eth && eth.ipv4[0] ? eth.ipv4[0].split('/')[0] : '—', sub: c.mode === 'static' ? 'IP tĩnh' : 'DHCP' }),
-      stat({ ico: 'net', color: 'teal', label: 'Kết nối', value: eth && eth.speed_mbps ? `${eth.speed_mbps} Mb/s` : '—', sub: eth ? `${eth.name} · ${eth.state}` : '' }),
+      stat({ ico: 'network', label: t('Địa chỉ IP'), value: eth && eth.ipv4[0] ? eth.ipv4[0].split('/')[0] : '—', sub: c.mode === 'static' ? t('IP tĩnh') : 'DHCP' }),
+      stat({ ico: 'net', color: 'teal', label: t('Kết nối'), value: eth && eth.speed_mbps ? `${eth.speed_mbps} Mb/s` : '—', sub: eth ? `${eth.name} · ${eth.state}` : '' }),
       stat({ ico: 'monitor', color: 'orange', label: 'Gateway', value: n.info.gateway || '—', sub: `DNS ${n.info.dns.join(', ') || '—'}` }),
-      stat({ ico: 'info', color: 'green', label: 'Tên máy', value: n.info.hostname, sub: 'NetBIOS dùng 15 ký tự đầu' })),
+      stat({ ico: 'info', color: 'green', label: t('Tên máy'), value: n.info.hostname, sub: t('NetBIOS dùng 15 ký tự đầu') })),
     h('div', { class: 'grid cols-2 mb' },
-      panel('Cấu hình địa chỉ IP', ipForm, null, 'network'),
-      panel('Tên máy', h('div', {}, hostForm, h('p', { class: 'muted' }, 'Tên hiển thị trong mạng Windows và trên console.')), null, 'info')),
-    panel('Card mạng', table(['Tên', 'Trạng thái', 'IPv4', 'MAC', 'Tốc độ', 'Lưu lượng'], n.info.interfaces.map((i) => [
+      panel(t('Cấu hình địa chỉ IP'), ipForm, null, 'network'),
+      panel(t('Tên máy'), h('div', {}, hostForm, h('p', { class: 'muted' }, t('Tên hiển thị trong mạng Windows và trên console.'))), null, 'info')),
+    panel(t('Card mạng'), table([t('Tên'), t('Trạng thái'), 'IPv4', 'MAC', t('Tốc độ'), t('Lưu lượng')], n.info.interfaces.map((i) => [
       h('strong', {}, i.name), i.state === 'up' ? tag('up', 'ok') : tag(i.state || 'unknown'),
       i.ipv4.length ? i.ipv4.map((a) => h('div', {}, h('code', {}, a))) : '—',
       h('code', {}, i.mac || '—'), i.speed_mbps ? `${i.speed_mbps} Mb/s` : '—',
@@ -915,14 +946,15 @@ async function pageNetwork({ show }) {
 }
 
 function pageConfirm(token) {
+  redrawAuth = () => pageConfirm(token);
   $('#app').hidden = true;
   const box = $('#auth');
   box.hidden = false;
-  const msg = h('p', { class: 'muted' }, 'Bạn đang truy cập được NAS qua địa chỉ mới. Bấm xác nhận để giữ cấu hình này.');
-  const btn = h('button', { class: 'btn primary block' }, 'Xác nhận cấu hình mạng');
-  btn.addEventListener('click', () => act(btn, () => api('/api/network/confirm', { method: 'POST', body: { token } }), 'Đã xác nhận')
-    .then((ok) => { if (ok) { msg.textContent = 'Đã lưu. Bạn có thể đăng nhập lại.'; btn.remove(); setTimeout(() => { location.hash = '#/overview'; boot(); }, 1500); } }));
-  box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, 'Xác nhận mạng mới'), msg, btn));
+  const msg = h('p', { class: 'muted' }, t('Bạn đang truy cập được NAS qua địa chỉ mới. Bấm xác nhận để giữ cấu hình này.'));
+  const btn = h('button', { class: 'btn primary block' }, t('Xác nhận cấu hình mạng'));
+  btn.addEventListener('click', () => act(btn, () => api('/api/network/confirm', { method: 'POST', body: { token } }), t('Đã xác nhận'))
+    .then((ok) => { if (ok) { msg.textContent = t('Đã lưu. Bạn có thể đăng nhập lại.'); btn.remove(); setTimeout(() => { location.hash = '#/overview'; boot(); }, 1500); } }));
+  box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, t('Xác nhận mạng mới')), msg, btn, langSwitch('center')));
 }
 
 // ---- Bảo mật ---------------------------------------------------------------------
@@ -942,28 +974,28 @@ async function pageSecurity({ show }) {
   const [settings, fw] = await Promise.all([api('/api/settings'), api('/api/firewall')]);
   const reload = () => route();
   const sec = h('form', {},
-    check('https', `Bật HTTPS (cổng ${settings.https_port}, chứng chỉ tự ký)`, settings.https),
-    check('http_redirect', `Chuyển hướng HTTP (cổng ${settings.http_port}) sang HTTPS`, settings.http_redirect),
-    settings.fingerprint && field('Vân tay chứng chỉ (SHA-256)', h('code', { class: 'wrap' }, settings.fingerprint), 'So với vân tay trình duyệt hiển thị để chắc chắn không bị giả mạo.'),
+    check('https', t('Bật HTTPS (cổng {0}, chứng chỉ tự ký)', settings.https_port), settings.https),
+    check('http_redirect', t('Chuyển hướng HTTP (cổng {0}) sang HTTPS', settings.http_port), settings.http_redirect),
+    settings.fingerprint && field(t('Vân tay chứng chỉ (SHA-256)'), h('code', { class: 'wrap' }, settings.fingerprint), t('So với vân tay trình duyệt hiển thị để chắc chắn không bị giả mạo.')),
     h('div', { class: 'row-actions left' },
-      h('button', { class: 'btn primary', type: 'submit' }, 'Lưu và khởi động lại dịch vụ web'),
-      h('button', { class: 'btn', type: 'button', onclick: (e) => act(e.currentTarget, () => api('/api/settings/regenerate-cert', { method: 'POST' }), 'Đã tạo chứng chỉ mới').then((ok) => ok && waitForRestart('Đang khởi động lại dịch vụ web…')) }, 'Tạo chứng chỉ mới')));
+      h('button', { class: 'btn primary', type: 'submit' }, t('Lưu và khởi động lại dịch vụ web')),
+      h('button', { class: 'btn', type: 'button', onclick: (e) => act(e.currentTarget, () => api('/api/settings/regenerate-cert', { method: 'POST' }), t('Đã tạo chứng chỉ mới')).then((ok) => ok && waitForRestart(t('Đang khởi động lại dịch vụ web…'))) }, t('Tạo chứng chỉ mới'))));
   sec.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(sec);
     const body = { https: fd.has('https'), http_redirect: fd.has('http_redirect') };
-    if (await act(sec.querySelector('button[type=submit]'), () => api('/api/settings', { method: 'POST', body }), 'Đã lưu')) {
+    if (await act(sec.querySelector('button[type=submit]'), () => api('/api/settings', { method: 'POST', body }), t('Đã lưu'))) {
       const target = body.https ? `https://${location.hostname}:${settings.https_port}/` : `http://${location.hostname}:${settings.http_port}/`;
-      view.replaceChildren(h('div', { class: 'alert info' }, 'Dịch vụ web đang khởi động lại. Mở lại tại ', h('a', { href: target }, target)));
+      view.replaceChildren(h('div', { class: 'alert info' }, t('Dịch vụ web đang khởi động lại. Mở lại tại '), h('a', { href: target }, target)));
     }
   });
   const fwForm = h('form', {},
-    check('enabled', 'Bật firewall (chặn mọi kết nối không nằm trong danh sách)', fw.enabled),
-    field('Mạng được phép truy cập', h('input', { name: 'allowed', value: fw.allowed.join(' ') }), 'IP hoặc dải mạng, cách nhau bằng dấu cách.'),
-    check('smb', 'Cho phép SMB (cổng 445)', fw.smb),
-    check('nfs', 'Cho phép NFS (111, 2049, 20048)', fw.nfs),
-    h('p', { class: 'muted' }, 'Giao diện web luôn mở cho các mạng trên. Nếu bạn tự khóa mình, NAS tự hoàn tác sau 2 phút.'),
-    h('button', { class: 'btn primary', type: 'submit' }, 'Áp dụng'));
+    check('enabled', t('Bật firewall (chặn mọi kết nối không nằm trong danh sách)'), fw.enabled),
+    field(t('Mạng được phép truy cập'), h('input', { name: 'allowed', value: fw.allowed.join(' ') }), t('IP hoặc dải mạng, cách nhau bằng dấu cách.')),
+    check('smb', t('Cho phép SMB (cổng 445)'), fw.smb),
+    check('nfs', t('Cho phép NFS (111, 2049, 20048)'), fw.nfs),
+    h('p', { class: 'muted' }, t('Giao diện web luôn mở cho các mạng trên. Nếu bạn tự khóa mình, NAS tự hoàn tác sau 2 phút.')),
+    h('button', { class: 'btn primary', type: 'submit' }, t('Áp dụng')));
   fwForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(fwForm);
@@ -972,50 +1004,50 @@ async function pageSecurity({ show }) {
       const r = await api('/api/firewall', { method: 'POST', body });
       await sleep(1500);
       await api('/api/network/confirm', { method: 'POST', body: { token: r.token } });
-    }, 'Đã áp dụng firewall');
+    }, t('Đã áp dụng firewall'));
     if (done) reload();
   });
   const pw = h('form', {},
-    field('Mật khẩu hiện tại', h('input', { name: 'old', type: 'password', required: true, autocomplete: 'current-password' })),
-    field('Mật khẩu mới', h('input', { name: 'new', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
-    field('Nhập lại mật khẩu mới', h('input', { name: 'new2', type: 'password', required: true, autocomplete: 'new-password' })),
-    h('button', { class: 'btn primary', type: 'submit' }, 'Đổi mật khẩu'));
+    field(t('Mật khẩu hiện tại'), h('input', { name: 'old', type: 'password', required: true, autocomplete: 'current-password' })),
+    field(t('Mật khẩu mới'), h('input', { name: 'new', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
+    field(t('Nhập lại mật khẩu mới'), h('input', { name: 'new2', type: 'password', required: true, autocomplete: 'new-password' })),
+    h('button', { class: 'btn primary', type: 'submit' }, t('Đổi mật khẩu')));
   pw.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(pw);
-    if (fd.get('new') !== fd.get('new2')) { toast('Mật khẩu nhập lại không khớp', 'err'); return; }
-    const done = await act(pw.querySelector('button'), () => api('/api/auth/password', { method: 'POST', body: { old_password: fd.get('old'), new_password: fd.get('new') } }), 'Đã đổi mật khẩu, hãy đăng nhập lại');
+    if (fd.get('new') !== fd.get('new2')) { toast(t('Mật khẩu nhập lại không khớp'), 'err'); return; }
+    const done = await act(pw.querySelector('button'), () => api('/api/auth/password', { method: 'POST', body: { old_password: fd.get('old'), new_password: fd.get('new') } }), t('Đã đổi mật khẩu, hãy đăng nhập lại'));
     if (done) showAuth(false);
   });
   const score = [settings.https, settings.http_redirect, fw.enabled].filter(Boolean).length;
   show(
-    pageHead('Bảo mật', 'HTTPS, firewall, tài khoản quản trị và các lớp bảo vệ của hệ thống.'),
+    pageHead(t('Bảo mật'), t('HTTPS, firewall, tài khoản quản trị và các lớp bảo vệ của hệ thống.')),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'shieldok', color: score === 3 ? 'green' : 'orange', label: 'Mức bảo vệ', value: score === 3 ? 'Cao' : score === 2 ? 'Trung bình' : 'Thấp', sub: `${score}/3 lớp đang bật` }),
-      stat({ ico: 'lock', label: 'HTTPS', value: settings.https ? 'Bật' : 'Tắt', sub: settings.http_redirect ? 'HTTP tự chuyển sang HTTPS' : 'HTTP vẫn mở' }),
-      stat({ ico: 'shield', color: 'teal', label: 'Firewall', value: fw.enabled ? 'Bật' : 'Tắt', sub: `${fw.allowed.length} mạng được phép` }),
-      stat({ ico: 'key', color: 'orange', label: 'Đăng nhập', value: 'argon2id', sub: 'khóa IP 5 phút sau 5 lần sai' })),
+      stat({ ico: 'shieldok', color: score === 3 ? 'green' : 'orange', label: t('Mức bảo vệ'), value: score === 3 ? t('Cao') : score === 2 ? t('Trung bình') : t('Thấp'), sub: t('{0}/3 lớp đang bật', score) }),
+      stat({ ico: 'lock', label: 'HTTPS', value: settings.https ? t('Bật') : t('Tắt'), sub: settings.http_redirect ? t('HTTP tự chuyển sang HTTPS') : t('HTTP vẫn mở') }),
+      stat({ ico: 'shield', color: 'teal', label: 'Firewall', value: fw.enabled ? t('Bật') : t('Tắt'), sub: t('{0} mạng được phép', fw.allowed.length) }),
+      stat({ ico: 'key', color: 'orange', label: t('Đăng nhập'), value: 'argon2id', sub: t('khóa IP 5 phút sau 5 lần sai') })),
     h('div', { class: 'grid cols-2 mb' },
-      panel('Truy cập web (HTTPS)', sec, null, 'lock'),
+      panel(t('Truy cập web (HTTPS)'), sec, null, 'lock'),
       panel('Firewall', fwForm, null, 'shield')),
     h('div', { class: 'grid cols-2' },
-      panel('Đổi mật khẩu quản trị', pw, null, 'key'),
-      panel('Các lớp bảo vệ có sẵn', h('ul', { class: 'help' },
-        h('li', {}, 'Tách quyền: giao diện web chạy bằng user thường, chỉ một helper nhỏ chạy root với danh sách thao tác cố định.'),
-        h('li', {}, 'Bản cập nhật phải có chữ ký số ed25519 hợp lệ, nếu không sẽ bị từ chối.'),
-        h('li', {}, 'Rootfs chỉ-đọc, không SSH/telnet, console không cho đăng nhập.'),
-        h('li', {}, 'Chống CSRF (header riêng + cookie SameSite=Strict), CSP chặt, chặn đường dẫn ra ngoài ổ dữ liệu.'),
-        h('li', {}, 'Quên mật khẩu: tạo file rỗng ', h('code', {}, 'coloanas-reset-admin.txt'), ' trên phân vùng boot của thẻ nhớ.')), null, 'info')),
+      panel(t('Đổi mật khẩu quản trị'), pw, null, 'key'),
+      panel(t('Các lớp bảo vệ có sẵn'), h('ul', { class: 'help' },
+        h('li', {}, t('Tách quyền: giao diện web chạy bằng user thường, chỉ một helper nhỏ chạy root với danh sách thao tác cố định.')),
+        h('li', {}, t('Bản cập nhật phải có chữ ký số ed25519 hợp lệ, nếu không sẽ bị từ chối.')),
+        h('li', {}, t('Rootfs chỉ-đọc, không SSH/telnet, console không cho đăng nhập.')),
+        h('li', {}, t('Chống CSRF (header riêng + cookie SameSite=Strict), CSP chặt, chặn đường dẫn ra ngoài ổ dữ liệu.')),
+        h('li', {}, t('Quên mật khẩu: tạo file rỗng '), h('code', {}, 'coloanas-reset-admin.txt'), t(' trên phân vùng boot của thẻ nhớ.'))), null, 'info')),
   );
 }
 
 // ---- Cập nhật ----------------------------------------------------------------------
 async function power(action) {
-  const label = action === 'reboot' ? 'Khởi động lại' : 'Tắt máy';
-  const ok = await modal(label, [h('p', {}, action === 'reboot' ? 'NAS sẽ khởi động lại, kết nối SMB bị ngắt khoảng 1 phút.' : 'NAS sẽ tắt hẳn. Muốn bật lại phải rút điện rồi cắm lại.')],
+  const label = action === 'reboot' ? t('Khởi động lại') : t('Tắt máy');
+  const ok = await modal(label, [h('p', {}, action === 'reboot' ? t('NAS sẽ khởi động lại, kết nối SMB bị ngắt khoảng 1 phút.') : t('NAS sẽ tắt hẳn. Muốn bật lại phải rút điện rồi cắm lại.'))],
     { ok: label, danger: true, submit: () => api('/api/system/power', { method: 'POST', body: { action } }) });
   if (!ok) return;
-  waitForRestart(action === 'reboot' ? 'Đang khởi động lại… Trang sẽ tự tải lại khi NAS sẵn sàng.' : 'Đã gửi lệnh tắt máy. Rút điện khi đèn ACT xanh ngừng nhấp nháy.', action === 'reboot', 20000);
+  waitForRestart(action === 'reboot' ? t('Đang khởi động lại… Trang sẽ tự tải lại khi NAS sẵn sàng.') : t('Đã gửi lệnh tắt máy. Rút điện khi đèn ACT xanh ngừng nhấp nháy.'), action === 'reboot', 20000);
 }
 
 async function pageUpdate({ show, every }) {
@@ -1025,27 +1057,27 @@ async function pageUpdate({ show, every }) {
   const jobBox = h('div');
   const renderJob = (j) => {
     if (!j || !j.state || j.state === 'idle') { jobBox.replaceChildren(); return; }
-    if (j.state === 'downloading') jobBox.replaceChildren(h('div', { class: 'muted pad' }, `Đang tải v${j.version}: ${fmtBytes(j.downloaded)} / ${fmtBytes(j.total)}`), meter(pct(j.downloaded, j.total), 'accent'));
-    else if (j.state === 'installing') jobBox.replaceChildren(h('div', { class: 'muted pad' }, `Đang kiểm tra chữ ký và ghi v${j.version} vào slot dự phòng…`), meter(100, 'accent'));
-    else if (j.state === 'staged') jobBox.replaceChildren(h('div', { class: 'alert info' }, icon('shieldok'), h('span', {}, `v${j.version} đã được xác minh và cài vào slot dự phòng. `,
-      upd.auto_update === 'install' ? `NAS sẽ tự khởi động lại lúc ${upd.update_hour}:00. ` : ''), h('button', { class: 'btn small primary', type: 'button', onclick: () => power('reboot') }, 'Khởi động lại ngay')));
-    else if (j.state === 'error') jobBox.replaceChildren(h('div', { class: 'alert crit' }, icon('alert'), j.error || 'Lỗi không rõ'));
+    if (j.state === 'downloading') jobBox.replaceChildren(h('div', { class: 'muted pad' }, t('Đang tải v{0}: {1} / {2}', j.version, fmtBytes(j.downloaded), fmtBytes(j.total))), meter(pct(j.downloaded, j.total), 'accent'));
+    else if (j.state === 'installing') jobBox.replaceChildren(h('div', { class: 'muted pad' }, t('Đang kiểm tra chữ ký và ghi v{0} vào slot dự phòng…', j.version)), meter(100, 'accent'));
+    else if (j.state === 'staged') jobBox.replaceChildren(h('div', { class: 'alert info' }, icon('shieldok'), h('span', {}, t('v{0} đã được xác minh và cài vào slot dự phòng. ', j.version),
+      upd.auto_update === 'install' ? t('NAS sẽ tự khởi động lại lúc {0}:00. ', upd.update_hour) : ''), h('button', { class: 'btn small primary', type: 'button', onclick: () => power('reboot') }, t('Khởi động lại ngay'))));
+    else if (j.state === 'error') jobBox.replaceChildren(h('div', { class: 'alert crit' }, icon('alert'), tmsg(j, 'error') || t('Lỗi không rõ')));
   };
   renderJob(upd.job);
   every(async () => { const u = await api('/api/system/update'); renderJob(u.job); }, 2500);
 
-  const onlineTag = upd.clock_ok === false ? tag('Đang chờ đồng bộ giờ (NTP)', 'warn')
-    : !on.checked_at ? tag('Chưa kiểm tra')
-      : on.error ? tag(on.error, 'err')
-        : on.available ? tag(`Có bản mới v${on.latest}`, 'warn') : tag('Đang dùng bản mới nhất', 'ok');
+  const onlineTag = upd.clock_ok === false ? tag(t('Đang chờ đồng bộ giờ (NTP)'), 'warn')
+    : !on.checked_at ? tag(t('Chưa kiểm tra'))
+      : on.error ? tag(tmsg(on, 'error'), 'err')
+        : on.available ? tag(t('Có bản mới v{0}', on.latest), 'warn') : tag(t('Đang dùng bản mới nhất'), 'ok');
   const autoForm = h('form', { class: 'inline-form' },
-    select('auto_update', [['install', 'Tự động tải, cài và khởi động lại'], ['notify', 'Chỉ thông báo khi có bản mới'], ['off', 'Tắt']], upd.auto_update),
-    select('update_hour', Array.from({ length: 24 }, (_, i) => [i, `lúc ${String(i).padStart(2, '0')}:00`]), upd.update_hour),
-    h('button', { class: 'btn', type: 'submit' }, 'Lưu'));
+    select('auto_update', [['install', t('Tự động tải, cài và khởi động lại')], ['notify', t('Chỉ thông báo khi có bản mới')], ['off', t('Tắt')]], upd.auto_update),
+    select('update_hour', Array.from({ length: 24 }, (_, i) => [i, t('lúc {0}:00', String(i).padStart(2, '0'))]), upd.update_hour),
+    h('button', { class: 'btn', type: 'submit' }, t('Lưu')));
   autoForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(autoForm);
-    await act(autoForm.querySelector('button'), () => api('/api/system/update/settings', { method: 'POST', body: { auto_update: fd.get('auto_update'), update_hour: Number(fd.get('update_hour')) } }), 'Đã lưu cài đặt cập nhật');
+    await act(autoForm.querySelector('button'), () => api('/api/system/update/settings', { method: 'POST', body: { auto_update: fd.get('auto_update'), update_hour: Number(fd.get('update_hour')) } }), t('Đã lưu cài đặt cập nhật'));
   });
 
   const updInput = h('input', { type: 'file', accept: '.tar', hidden: true });
@@ -1056,41 +1088,41 @@ async function pageUpdate({ show, every }) {
     if (!f) return;
     updProgress.replaceChildren(meter(0, 'accent'));
     try {
-      const r = await uploadFile('/api/system/update', f, (x) => updProgress.replaceChildren(h('small', {}, x < 1 ? `Đang tải lên ${Math.round(x * 100)}%` : 'Đang kiểm tra chữ ký và ghi vào slot dự phòng…'), meter(x * 100, 'accent')));
-      updProgress.replaceChildren(h('div', { class: 'alert info' }, `Đã cài v${r.version} vào slot dự phòng. Khởi động lại để dùng bản mới.`, ' ', h('button', { class: 'btn small primary', onclick: () => power('reboot') }, 'Khởi động lại')));
+      const r = await uploadFile('/api/system/update', f, (x) => updProgress.replaceChildren(h('small', {}, x < 1 ? t('Đang tải lên {0}%', Math.round(x * 100)) : t('Đang kiểm tra chữ ký và ghi vào slot dự phòng…')), meter(x * 100, 'accent')));
+      updProgress.replaceChildren(h('div', { class: 'alert info' }, t('Đã cài v{0} vào slot dự phòng. Khởi động lại để dùng bản mới.', r.version), ' ', h('button', { class: 'btn small primary', onclick: () => power('reboot') }, t('Khởi động lại'))));
     } catch (e) {
       updProgress.replaceChildren(h('div', { class: 'alert crit' }, e.message));
     }
   });
-  const slotText = (s) => (upd.slots && upd.slots[s] ? `v${upd.slots[s]}` : 'chưa rõ');
+  const slotText = (s) => (upd.slots && upd.slots[s] ? `v${upd.slots[s]}` : t('chưa rõ'));
 
   show(
-    pageHead('Cập nhật hệ thống', 'Cập nhật qua mạng từ GitHub Releases. Bản mới được ghi vào slot dự phòng, lỗi thì tự quay về bản cũ.'),
+    pageHead(t('Cập nhật hệ thống'), t('Cập nhật qua mạng từ GitHub Releases. Bản mới được ghi vào slot dự phòng, lỗi thì tự quay về bản cũ.')),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'info', label: 'Phiên bản đang chạy', value: `v${upd.version}`, sub: upd.supported ? `slot ${String(upd.current_slot || '').toUpperCase()}` : 'không hỗ trợ A/B' }),
-      stat({ ico: 'update', color: on.available ? 'orange' : 'green', label: 'Bản mới nhất', value: on.latest ? `v${on.latest}` : '—', sub: on.checked_at ? `kiểm tra lúc ${fmtDate(on.checked_at)}` : 'chưa kiểm tra' }),
-      stat({ ico: 'clock', color: 'teal', label: 'Tự động cập nhật', value: { install: 'Bật', notify: 'Thông báo', off: 'Tắt' }[upd.auto_update] || '—', sub: `khởi động lại lúc ${upd.update_hour}:00` }),
-      stat({ ico: 'shieldok', color: 'green', label: 'Xác minh', value: 'ed25519', sub: 'chỉ cài gói có chữ ký hợp lệ' })),
-    !upd.supported && h('div', { class: 'alert warn' }, icon('info'), 'Image này không hỗ trợ cập nhật A/B (chỉ có trên image thẻ nhớ Raspberry Pi).'),
+      stat({ ico: 'info', label: t('Phiên bản đang chạy'), value: `v${upd.version}`, sub: upd.supported ? `slot ${String(upd.current_slot || '').toUpperCase()}` : t('không hỗ trợ A/B') }),
+      stat({ ico: 'update', color: on.available ? 'orange' : 'green', label: t('Bản mới nhất'), value: on.latest ? `v${on.latest}` : '—', sub: on.checked_at ? t('kiểm tra lúc {0}', fmtDate(on.checked_at)) : t('chưa kiểm tra') }),
+      stat({ ico: 'clock', color: 'teal', label: t('Tự động cập nhật'), value: { install: t('Bật'), notify: t('Thông báo'), off: t('Tắt') }[upd.auto_update] || '—', sub: t('khởi động lại lúc {0}:00', upd.update_hour) }),
+      stat({ ico: 'shieldok', color: 'green', label: t('Xác minh'), value: 'ed25519', sub: t('chỉ cài gói có chữ ký hợp lệ') })),
+    !upd.supported && h('div', { class: 'alert warn' }, icon('info'), t('Image này không hỗ trợ cập nhật A/B (chỉ có trên image thẻ nhớ Raspberry Pi).')),
     h('div', { class: 'grid cols-2' },
-      panel('Cập nhật qua mạng', h('div', {},
+      panel(t('Cập nhật qua mạng'), h('div', {},
         h('div', { class: 'tags mb' }, onlineTag),
         jobBox,
         h('div', { class: 'row-actions left' },
-          h('button', { class: 'btn', disabled: !upd.supported, onclick: (e) => act(e.currentTarget, () => api('/api/system/update/check', { method: 'POST' })).then((ok) => ok && reload()) }, icon('refresh'), 'Kiểm tra ngay'),
-          on.available && h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, () => api('/api/system/update/install', { method: 'POST' }), 'Bắt đầu tải bản cập nhật') }, icon('update'), `Cập nhật lên v${on.latest}`),
-          on.notes_url && h('a', { class: 'btn', href: on.notes_url, target: '_blank', rel: 'noopener noreferrer' }, 'Xem thay đổi')),
-        h('div', { class: 'muted pad' }, 'Chế độ tự động'), autoForm), null, 'update'),
-      panel('Slot hệ thống (A/B)', h('div', {},
+          h('button', { class: 'btn', disabled: !upd.supported, onclick: (e) => act(e.currentTarget, () => api('/api/system/update/check', { method: 'POST' })).then((ok) => ok && reload()) }, icon('refresh'), t('Kiểm tra ngay')),
+          on.available && h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, () => api('/api/system/update/install', { method: 'POST' }), t('Bắt đầu tải bản cập nhật')) }, icon('update'), t('Cập nhật lên v{0}', on.latest)),
+          on.notes_url && h('a', { class: 'btn', href: on.notes_url, target: '_blank', rel: 'noopener noreferrer' }, t('Xem thay đổi'))),
+        h('div', { class: 'muted pad' }, t('Chế độ tự động')), autoForm), null, 'update'),
+      panel(t('Slot hệ thống (A/B)'), h('div', {},
         kvList([
-          ['Slot A', [slotText('a'), upd.current_slot === 'a' ? [' ', tag('đang chạy', 'ok')] : null]],
-          ['Slot B', [slotText('b'), upd.current_slot === 'b' ? [' ', tag('đang chạy', 'ok')] : null]],
-          ['Trạng thái', upd.trying ? tag(`đang chạy thử slot ${upd.trying.toUpperCase()}`, 'warn') : tag('ổn định', 'ok')],
+          ['Slot A', [slotText('a'), upd.current_slot === 'a' ? [' ', tag(t('đang chạy'), 'ok')] : null]],
+          ['Slot B', [slotText('b'), upd.current_slot === 'b' ? [' ', tag(t('đang chạy'), 'ok')] : null]],
+          [t('Trạng thái'), upd.trying ? tag(t('đang chạy thử slot {0}', upd.trying.toUpperCase()), 'warn') : tag(t('ổn định'), 'ok')],
         ]),
         h('div', { class: 'row-actions left' },
-          h('button', { class: 'btn', disabled: !upd.supported, onclick: () => updInput.click() }, icon('upload'), 'Cài từ file .tar'),
-          h('button', { class: 'btn', disabled: !upd.supported, onclick: () => confirmDialog('Quay về bản trước', 'Lần khởi động tới sẽ dùng slot còn lại. Tiếp tục?', 'Quay về',
-            () => api('/api/system/update/rollback', { method: 'POST' })).then((ok) => ok && toast('Khởi động lại để quay về bản trước')) }, 'Quay về bản trước')),
+          h('button', { class: 'btn', disabled: !upd.supported, onclick: () => updInput.click() }, icon('upload'), t('Cài từ file .tar')),
+          h('button', { class: 'btn', disabled: !upd.supported, onclick: () => confirmDialog(t('Quay về bản trước'), t('Lần khởi động tới sẽ dùng slot còn lại. Tiếp tục?'), t('Quay về'),
+            () => api('/api/system/update/rollback', { method: 'POST' })).then((ok) => ok && toast(t('Khởi động lại để quay về bản trước'))) }, t('Quay về bản trước'))),
         updInput, updProgress), null, 'backup')),
   );
 }
@@ -1103,29 +1135,29 @@ async function pageBackup({ show }) {
     restoreInput.value = '';
     if (!f) return;
     let data;
-    try { data = JSON.parse(await f.text()); } catch { toast('File không hợp lệ', 'err'); return; }
-    const ok = await confirmDialog('Khôi phục cấu hình', `Khôi phục cấu hình từ "${data.hostname || '?'}" (${fmtDate(data.created)})? Cấu hình hiện tại sẽ bị thay thế${data.secrets ? ', kể cả mật khẩu' : ''}.`, 'Khôi phục',
+    try { data = JSON.parse(await f.text()); } catch { toast(t('File không hợp lệ'), 'err'); return; }
+    const ok = await confirmDialog(t('Khôi phục cấu hình'), t('Khôi phục cấu hình từ "{0}" ({1})? Cấu hình hiện tại sẽ bị thay thế{2}.', data.hostname || '?', fmtDate(data.created), data.secrets ? t(', kể cả mật khẩu') : ''), t('Khôi phục'),
       () => api('/api/system/restore', { method: 'POST', body: data }));
-    if (ok) waitForRestart('Đã khôi phục. Dịch vụ đang khởi động lại…');
+    if (ok) waitForRestart(t('Đã khôi phục. Dịch vụ đang khởi động lại…'));
   });
   show(
-    pageHead('Sao lưu & khôi phục', 'Lưu cấu hình NAS ra một file JSON để khôi phục khi cài lại hoặc chuyển máy.'),
+    pageHead(t('Sao lưu & khôi phục'), t('Lưu cấu hình NAS ra một file JSON để khôi phục khi cài lại hoặc chuyển máy.')),
     h('div', { class: 'grid cols-2' },
-      panel('Sao lưu cấu hình', h('div', {},
-        h('p', {}, 'Gồm: thư mục chia sẻ, ổ đĩa đã mount, mạng, firewall và cài đặt.'),
-        h('div', { class: 'alert warn' }, icon('lock'), 'Bản "kèm mật khẩu" chứa mã băm mật khẩu admin và SMB, hãy cất giữ như mật khẩu.'),
+      panel(t('Sao lưu cấu hình'), h('div', {},
+        h('p', {}, t('Gồm: thư mục chia sẻ, ổ đĩa đã mount, mạng, firewall và cài đặt.')),
+        h('div', { class: 'alert warn' }, icon('lock'), t('Bản "kèm mật khẩu" chứa mã băm mật khẩu admin và SMB, hãy cất giữ như mật khẩu.')),
         h('div', { class: 'row-actions left' },
-          h('a', { class: 'btn primary', href: '/api/system/backup', download: true }, icon('backup'), 'Tải bản sao lưu'),
-          h('a', { class: 'btn', href: '/api/system/backup?secrets=1', download: true }, 'Kèm mật khẩu'))), null, 'backup'),
-      panel('Khôi phục', h('div', {},
-        h('p', {}, 'Chọn file sao lưu .json. NAS sẽ kiểm tra file trước khi áp dụng, sau đó khởi động lại dịch vụ.'),
-        h('div', { class: 'row-actions left' }, h('button', { class: 'btn', onclick: () => restoreInput.click() }, icon('upload'), 'Chọn file sao lưu…')),
+          h('a', { class: 'btn primary', href: '/api/system/backup', download: true }, icon('backup'), t('Tải bản sao lưu')),
+          h('a', { class: 'btn', href: '/api/system/backup?secrets=1', download: true }, t('Kèm mật khẩu')))), null, 'backup'),
+      panel(t('Khôi phục'), h('div', {},
+        h('p', {}, t('Chọn file sao lưu .json. NAS sẽ kiểm tra file trước khi áp dụng, sau đó khởi động lại dịch vụ.')),
+        h('div', { class: 'row-actions left' }, h('button', { class: 'btn', onclick: () => restoreInput.click() }, icon('upload'), t('Chọn file sao lưu…'))),
         restoreInput,
-        h('div', { class: 'muted pad' }, 'Khôi phục khẩn cấp khi không vào được web'),
+        h('div', { class: 'muted pad' }, t('Khôi phục khẩn cấp khi không vào được web')),
         h('ul', { class: 'help' },
-          h('li', {}, 'Tắt NAS, cắm thẻ nhớ vào máy tính, mở phân vùng "boot".'),
-          h('li', {}, h('code', {}, 'coloanas-reset-admin.txt'), ': đặt lại tài khoản admin.'),
-          h('li', {}, h('code', {}, 'coloanas-factory-reset.txt'), ': xóa toàn bộ cấu hình (dữ liệu trên ổ USB không bị ảnh hưởng).'))), null, 'refresh')),
+          h('li', {}, t('Tắt NAS, cắm thẻ nhớ vào máy tính, mở phân vùng "boot".')),
+          h('li', {}, h('code', {}, 'coloanas-reset-admin.txt'), t(': đặt lại tài khoản admin.')),
+          h('li', {}, h('code', {}, 'coloanas-factory-reset.txt'), t(': xóa toàn bộ cấu hình (dữ liệu trên ổ USB không bị ảnh hưởng).')))), null, 'refresh')),
   );
 }
 
@@ -1133,49 +1165,49 @@ async function pageBackup({ show }) {
 async function pageServices({ show }) {
   const svcs = await api('/api/system/services');
   const reload = () => route();
-  const labels = { start: 'Chạy', restart: 'Khởi động lại', stop: 'Dừng' };
+  const labels = { start: t('Chạy'), restart: t('Khởi động lại'), stop: t('Dừng') };
   const rows = svcs.map((s) => [
-    h('span', { class: 'file-name' }, h('span', { class: `status-dot ${s.running ? 'ok' : 'err'}` }), s.name),
-    s.running ? tag('đang chạy', 'ok') : tag('đã dừng', 'err'),
+    h('span', { class: 'file-name' }, h('span', { class: `status-dot ${s.running ? 'ok' : 'err'}` }), t(s.name)),
+    s.running ? tag(t('đang chạy'), 'ok') : tag(t('đã dừng'), 'err'),
     s.running ? fmtBytes(s.rss_bytes) : '—', s.pids.join(', ') || '—',
     s.controllable ? h('div', { class: 'row-actions' }, Object.keys(labels).map((a) => h('button', {
       class: 'btn small',
-      onclick: (e) => act(e.currentTarget, () => api(`/api/system/services/${s.id}/${a}`, { method: 'POST' }), `${s.name}: ${labels[a]}`).then((ok) => ok && setTimeout(reload, 600)),
-    }, labels[a]))) : h('span', { class: 'muted' }, 'tự quản lý'),
+      onclick: (e) => act(e.currentTarget, () => api(`/api/system/services/${s.id}/${a}`, { method: 'POST' }), `${t(s.name)}: ${labels[a]}`).then((ok) => ok && setTimeout(reload, 600)),
+    }, labels[a]))) : h('span', { class: 'muted' }, t('tự quản lý')),
   ]);
   const totalRam = svcs.reduce((x, s) => x + (s.running ? s.rss_bytes : 0), 0);
   show(
-    pageHead('Dịch vụ & nguồn', 'Trạng thái các dịch vụ hệ thống, RAM từng dịch vụ, khởi động lại hoặc tắt NAS.'),
+    pageHead(t('Dịch vụ & nguồn'), t('Trạng thái các dịch vụ hệ thống, RAM từng dịch vụ, khởi động lại hoặc tắt NAS.')),
     h('div', { class: 'grid cols-4 mb' },
-      stat({ ico: 'services', label: 'Đang chạy', value: `${svcs.filter((s) => s.running).length}/${svcs.length}`, sub: 'dịch vụ' }),
-      stat({ ico: 'mem', color: 'teal', label: 'RAM các dịch vụ', value: fmtBytes(totalRam), sub: 'tổng RSS' })),
-    panel('Dịch vụ', table(['Dịch vụ', 'Trạng thái', 'RAM', 'PID', ''], rows), null, 'services'),
-    panel('Nguồn', h('div', {},
-      h('p', { class: 'muted' }, 'Hãy tắt máy từ đây thay vì rút điện để tránh hỏng dữ liệu trên ổ USB.'),
+      stat({ ico: 'services', label: t('Đang chạy'), value: `${svcs.filter((s) => s.running).length}/${svcs.length}`, sub: t('dịch vụ') }),
+      stat({ ico: 'mem', color: 'teal', label: t('RAM các dịch vụ'), value: fmtBytes(totalRam), sub: t('tổng RSS') })),
+    panel(t('Dịch vụ'), table([t('Dịch vụ'), t('Trạng thái'), 'RAM', 'PID', ''], rows), null, 'services'),
+    panel(t('Nguồn'), h('div', {},
+      h('p', { class: 'muted' }, t('Hãy tắt máy từ đây thay vì rút điện để tránh hỏng dữ liệu trên ổ USB.')),
       h('div', { class: 'row-actions left' },
-        h('button', { class: 'btn', onclick: () => power('reboot') }, icon('refresh'), 'Khởi động lại'),
-        h('button', { class: 'btn danger', onclick: () => power('poweroff') }, icon('power'), 'Tắt máy'))), null, 'power'),
+        h('button', { class: 'btn', onclick: () => power('reboot') }, icon('refresh'), t('Khởi động lại')),
+        h('button', { class: 'btn danger', onclick: () => power('poweroff') }, icon('power'), t('Tắt máy')))), null, 'power'),
   );
 }
 
 // ---- Nhật ký -------------------------------------------------------------------------
 async function pageLogs({ show, every }) {
   const logs = await api('/api/system/logs');
-  const pre = h('pre', { class: 'logs' }, logs.lines.join('\n') || '(trống)');
-  const src = select('source', [['all', 'Tất cả'], ['coloanasd', 'ColoaNAS'], ['smb', 'SMB'], ['nfs', 'NFS'], ['network', 'Mạng'], ['kernel', 'Kernel']], 'all');
-  const q = h('input', { name: 'q', placeholder: 'Tìm…', 'aria-label': 'Tìm trong nhật ký' });
+  const pre = h('pre', { class: 'logs' }, logs.lines.join('\n') || t('(trống)'));
+  const src = select('source', [['all', t('Tất cả')], ['coloanasd', 'ColoaNAS'], ['smb', 'SMB'], ['nfs', 'NFS'], ['network', t('Mạng')], ['kernel', 'Kernel']], 'all');
+  const q = h('input', { name: 'q', placeholder: t('Tìm…'), 'aria-label': t('Tìm trong nhật ký') });
   const auto = h('input', { type: 'checkbox', checked: true });
   const refresh = async () => {
     const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
     const r = await api(`/api/system/logs?source=${src.value}&q=${encodeURIComponent(q.value)}`);
-    pre.textContent = r.lines.join('\n') || '(không có dòng nào)';
+    pre.textContent = r.lines.join('\n') || t('(không có dòng nào)');
     if (atBottom) pre.scrollTop = pre.scrollHeight;
   };
   src.addEventListener('change', refresh);
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') refresh(); });
   show(
-    pageHead('Nhật ký hệ thống', logs.file),
-    panel('Nhật ký', pre, [src, q, h('label', { class: 'check' }, auto, h('span', {}, 'Tự làm mới')), h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, refresh) }, icon('refresh'), 'Làm mới')], 'logs'),
+    pageHead(t('Nhật ký hệ thống'), logs.file),
+    panel(t('Nhật ký'), pre, [src, q, h('label', { class: 'check' }, auto, h('span', {}, t('Tự làm mới'))), h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, refresh) }, icon('refresh'), t('Làm mới'))], 'logs'),
   );
   pre.scrollTop = pre.scrollHeight;
   every(async () => { if (auto.checked) await refresh(); }, 5000);
@@ -1197,7 +1229,7 @@ async function boot() {
   } catch (e) {
     const box = $('#auth');
     box.hidden = false;
-    box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, 'Không kết nối được ColoaNAS'), h('p', { class: 'muted' }, e.message)));
+    box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, t('Không kết nối được ColoaNAS')), h('p', { class: 'muted' }, e.message)));
   }
 }
 buildShell();

@@ -24,7 +24,7 @@ const TRASH_DAYS: u64 = 30;
 pub fn normalize_str(p: &str) -> Result<String, String> {
     let p = p.trim();
     if !p.starts_with('/') || p.chars().any(char::is_control) || p.len() > 4096 {
-        return Err("Đường dẫn không hợp lệ".into());
+        return Err(crate::msg!("files.bad_path", "Đường dẫn không hợp lệ"));
     }
     let mut out = PathBuf::from("/");
     for c in Path::new(p).components() {
@@ -32,7 +32,7 @@ pub fn normalize_str(p: &str) -> Result<String, String> {
             Component::RootDir => {}
             Component::Normal(x) => out.push(x),
             Component::CurDir | Component::ParentDir | Component::Prefix(_) => {
-                return Err("Đường dẫn không được chứa . hoặc ..".into())
+                return Err(crate::msg!("files.dots", "Đường dẫn không được chứa . hoặc .."))
             }
         }
     }
@@ -44,7 +44,7 @@ pub fn normalize(cfg: &Config, p: &str) -> Result<PathBuf, String> {
     let p = PathBuf::from(normalize_str(p)?);
     match p.strip_prefix(&cfg.mount_root) {
         Ok(rel) if rel.components().next().is_some() => Ok(p),
-        _ => Err(format!("Đường dẫn phải nằm trong {}", cfg.mount_root.display())),
+        _ => Err(crate::msg!("files.outside_root", "Đường dẫn phải nằm trong {root}", root = cfg.mount_root.display())),
     }
 }
 
@@ -57,7 +57,7 @@ pub fn valid_name(n: &str) -> Result<(), String> {
         || n.chars().any(char::is_control)
         || n.starts_with(".hehenas-")
     {
-        return Err("Tên file không hợp lệ".into());
+        return Err(crate::msg!("files.bad_name", "Tên file không hợp lệ"));
     }
     Ok(())
 }
@@ -65,17 +65,17 @@ pub fn valid_name(n: &str) -> Result<(), String> {
 /// Resolve an existing path: returns (real path, data mount it lives on).
 pub fn resolve(cfg: &Config, p: &str) -> Result<(PathBuf, PathBuf), String> {
     let p = normalize(cfg, p)?;
-    let mount = storage::data_mount_of(cfg, &p).ok_or("Ổ dữ liệu chưa được mount")?;
-    let real = fs::canonicalize(&p).map_err(|_| "Không tìm thấy file/thư mục".to_string())?;
+    let mount = storage::data_mount_of(cfg, &p).ok_or_else(|| crate::msg!("files.disk_not_mounted", "Ổ dữ liệu chưa được mount"))?;
+    let real = fs::canonicalize(&p).map_err(|_| crate::msg!("files.not_found", "Không tìm thấy file/thư mục"))?;
     if !real.starts_with(&mount) {
-        return Err("Đường dẫn trỏ ra ngoài ổ dữ liệu".into());
+        return Err(crate::msg!("files.outside_disk", "Đường dẫn trỏ ra ngoài ổ dữ liệu"));
     }
     let rel = real.strip_prefix(&mount).unwrap_or(Path::new(""));
     if rel.components().next().is_some_and(|c| {
         let s = c.as_os_str();
         s == TRASH_DIR || s == UPDATE_DIR
     }) {
-        return Err("Thư mục hệ thống của ColoaNAS".into());
+        return Err(crate::msg!("files.system_dir", "Thư mục hệ thống của ColoaNAS"));
     }
     Ok((real, mount))
 }
@@ -142,8 +142,8 @@ pub fn mkdir(cfg: &Config, parent: &str, name: &str) -> Result<(), String> {
     valid_name(name)?;
     let (real, _) = resolve(cfg, parent)?;
     fs::create_dir(real.join(name)).map_err(|e| match e.kind() {
-        std::io::ErrorKind::AlreadyExists => "Đã tồn tại".to_string(),
-        std::io::ErrorKind::PermissionDenied => "Không có quyền ghi (thử 'Sửa quyền' ở trang Ổ đĩa)".to_string(),
+        std::io::ErrorKind::AlreadyExists => crate::msg!("files.already_exists", "Đã tồn tại"),
+        std::io::ErrorKind::PermissionDenied => crate::msg!("files.no_write", "Không có quyền ghi (thử 'Sửa quyền' ở trang Ổ đĩa)"),
         _ => e.to_string(),
     })
 }
@@ -152,11 +152,11 @@ pub fn rename(cfg: &Config, path: &str, new_name: &str) -> Result<(), String> {
     valid_name(new_name)?;
     let (real, mount) = resolve(cfg, path)?;
     if real == mount {
-        return Err("Không đổi tên được thư mục gốc của ổ".into());
+        return Err(crate::msg!("files.rename_root", "Không đổi tên được thư mục gốc của ổ"));
     }
     let target = real.with_file_name(new_name);
     if target.symlink_metadata().is_ok() {
-        return Err("Tên mới đã tồn tại".into());
+        return Err(crate::msg!("files.new_name_exists", "Tên mới đã tồn tại"));
     }
     fs::rename(&real, &target).map_err(|e| e.to_string())
 }
@@ -166,14 +166,14 @@ pub fn upload_target(cfg: &Config, dir: &str, name: &str, overwrite: bool) -> Re
     valid_name(name)?;
     let (real, _) = resolve(cfg, dir)?;
     if !real.is_dir() {
-        return Err("Đích không phải thư mục".into());
+        return Err(crate::msg!("files.not_a_dir", "Đích không phải thư mục"));
     }
     let target = real.join(name);
     if !overwrite && target.symlink_metadata().is_ok() {
-        return Err(format!("'{name}' đã tồn tại"));
+        return Err(crate::msg!("files.exists", "'{name}' đã tồn tại", name = name));
     }
     if target.symlink_metadata().is_ok_and(|m| m.is_dir() || m.file_type().is_symlink()) {
-        return Err("Không ghi đè được thư mục/symlink".into());
+        return Err(crate::msg!("files.no_overwrite_dir", "Không ghi đè được thư mục/symlink"));
     }
     let part = real.join(format!(".{name}.coloanas-part"));
     Ok((target, part))
@@ -209,7 +209,7 @@ pub fn delete(cfg: &Config, paths: &[String]) -> Result<usize, String> {
     for p in paths {
         let (real, mount) = resolve(cfg, p)?;
         if real == mount {
-            return Err("Không xóa được thư mục gốc của ổ".into());
+            return Err(crate::msg!("files.delete_root", "Không xóa được thư mục gốc của ổ"));
         }
         let (files, info) = trash_dirs(&mount);
         fs::create_dir_all(&files).map_err(|e| e.to_string())?;
@@ -252,35 +252,36 @@ pub fn trash_list(cfg: &Config) -> Vec<TrashItem> {
 
 fn trash_item(cfg: &Config, mount: &str, id: &str) -> Result<(PathBuf, PathBuf, TrashInfo), String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err("Mục không hợp lệ".into());
+        return Err(crate::msg!("trash.bad_id", "Mục không hợp lệ"));
     }
     let mount = PathBuf::from(normalize_str(mount)?);
     if !storage::data_mounts(cfg).contains(&mount) {
-        return Err("Ổ không hợp lệ".into());
+        return Err(crate::msg!("trash.bad_disk", "Ổ không hợp lệ"));
     }
     let (files, info) = trash_dirs(&mount);
     let info_path = info.join(format!("{id}.json"));
     let meta: TrashInfo = fs::read(&info_path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        .ok_or("Không tìm thấy trong thùng rác")?;
+        .ok_or_else(|| crate::msg!("trash.not_found", "Không tìm thấy trong thùng rác"))?;
     Ok((files.join(id), info_path, meta))
 }
 
-pub fn trash_restore(cfg: &Config, mount: &str, id: &str) -> Result<String, String> {
+pub fn trash_restore(cfg: &Config, mount: &str, id: &str, lang: &str) -> Result<String, String> {
     let (item, info_path, meta) = trash_item(cfg, mount, id)?;
     let orig = PathBuf::from(normalize_str(&meta.original)?);
     // The original must still be on the same disk.
-    let disk = storage::data_mount_of(cfg, &orig).ok_or("Ổ gốc không còn mount")?;
+    let disk = storage::data_mount_of(cfg, &orig).ok_or_else(|| crate::msg!("trash.disk_gone", "Ổ gốc không còn mount"))?;
     if disk.as_path() != Path::new(&normalize_str(mount)?) {
-        return Err("Ổ gốc không khớp".into());
+        return Err(crate::msg!("trash.disk_mismatch", "Ổ gốc không khớp"));
     }
-    let parent = orig.parent().ok_or("Đường dẫn gốc không hợp lệ")?;
+    let parent = orig.parent().ok_or_else(|| crate::msg!("trash.bad_original", "Đường dẫn gốc không hợp lệ"))?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let mut target = orig.clone();
     if target.symlink_metadata().is_ok() {
         let name = orig.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        target = orig.with_file_name(format!("{name} (khôi phục {})", util::now_secs()));
+        let word = if lang == "en" { "restored" } else { "khôi phục" };
+        target = orig.with_file_name(format!("{name} ({word} {})", util::now_secs()));
     }
     fs::rename(&item, &target).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(info_path);

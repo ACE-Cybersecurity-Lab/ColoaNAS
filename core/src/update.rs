@@ -47,10 +47,10 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 /// Check an ed25519 signature of the manifest against the trusted key.
 pub fn verify_manifest(cfg: &Config, manifest: &[u8], sig: &[u8]) -> Result<(), String> {
     let hex_key = if cfg.update_pubkey.is_empty() { UPDATE_PUBKEY } else { cfg.update_pubkey.as_str() };
-    let key: [u8; 32] = unhex(hex_key).and_then(|k| k.try_into().ok()).ok_or("Khóa xác minh cập nhật không hợp lệ")?;
-    let key = VerifyingKey::from_bytes(&key).map_err(|_| "Khóa xác minh cập nhật không hợp lệ")?;
-    let sig = Signature::from_slice(sig).map_err(|_| "Chữ ký gói cập nhật bị hỏng")?;
-    key.verify_strict(manifest, &sig).map_err(|_| "Chữ ký gói cập nhật KHÔNG hợp lệ — từ chối cài".to_string())
+    let key: [u8; 32] = unhex(hex_key).and_then(|k| k.try_into().ok()).ok_or_else(|| crate::msg!("update.bad_key", "Khóa xác minh cập nhật không hợp lệ"))?;
+    let key = VerifyingKey::from_bytes(&key).map_err(|_| crate::msg!("update.bad_key", "Khóa xác minh cập nhật không hợp lệ"))?;
+    let sig = Signature::from_slice(sig).map_err(|_| crate::msg!("update.sig_broken", "Chữ ký gói cập nhật bị hỏng"))?;
+    key.verify_strict(manifest, &sig).map_err(|_| crate::msg!("update.sig_invalid", "Chữ ký gói cập nhật KHÔNG hợp lệ — từ chối cài"))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -123,7 +123,7 @@ pub fn bundle_path(cfg: &Config, size: u64) -> Result<PathBuf, String> {
     if storage::fs_usage3(&cfg.state_dir.to_string_lossy()).is_some_and(|(_, _, avail)| avail > size + (16 << 20)) {
         return Ok(st);
     }
-    Err("Không đủ chỗ trống để chứa gói cập nhật — hãy mount một ổ USB".into())
+    Err(crate::msg!("update.no_space", "Không đủ chỗ trống để chứa gói cập nhật — hãy mount một ổ USB"))
 }
 
 fn state_bundle(cfg: &Config) -> PathBuf {
@@ -162,7 +162,7 @@ fn next_entry(r: &mut impl Read) -> io::Result<Option<(String, u64)>> {
     };
     let name = field(0, 100);
     let size = u64::from_str_radix(field(124, 136).trim(), 8)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "tar: kích thước không hợp lệ"))?;
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, crate::msg!("update.tar_size", "tar: kích thước không hợp lệ")))?;
     let name = name.trim_start_matches("./").to_string();
     Ok(Some((name, size)))
 }
@@ -186,26 +186,26 @@ pub fn h_apply(cfg: &Config, bundle: &str) -> Result<String, String> {
         let ok_name = p.file_name().is_some_and(|n| n == "bundle.tar")
             && p.parent().and_then(|d| d.file_name()).is_some_and(|n| n == storage::UPDATE_DIR);
         if !ok_name || storage::data_mount_of(cfg, &p).is_none() {
-            return Err("Đường dẫn gói cập nhật không hợp lệ".into());
+            return Err(crate::msg!("update.bad_path", "Đường dẫn gói cập nhật không hợp lệ"));
         }
         p
     };
     let st = status(cfg);
-    let cur = st.current_slot.clone().filter(|_| st.supported).ok_or("Image này không hỗ trợ cập nhật A/B")?;
+    let cur = st.current_slot.clone().filter(|_| st.supported).ok_or_else(|| crate::msg!("update.unsupported", "Image này không hỗ trợ cập nhật A/B"))?;
     let target = other(&cur);
     let dev = if target == "a" { &cfg.slot_a_dev } else { &cfg.slot_b_dev };
     if !storage::valid_devname(dev) || storage::read_mounts().iter().any(|m| m.dev == format!("/dev/{dev}")) {
-        return Err("Phân vùng đích không hợp lệ hoặc đang được dùng".into());
+        return Err(crate::msg!("update.bad_target", "Phân vùng đích không hợp lệ hoặc đang được dùng"));
     }
     let part_size = util::read_trim(format!("/sys/class/block/{dev}/size"))
         .and_then(|s| s.parse::<u64>().ok())
         .map(|s| s * 512)
-        .ok_or("Không đọc được kích thước phân vùng")?;
+        .ok_or_else(|| crate::msg!("update.part_size", "Không đọc được kích thước phân vùng"))?;
 
     let mut r = io::BufReader::new(File::open(&p).map_err(ioe)?);
-    let (name, size) = next_entry(&mut r).map_err(ioe)?.ok_or("Gói rỗng")?;
+    let (name, size) = next_entry(&mut r).map_err(ioe)?.ok_or_else(|| crate::msg!("update.empty", "Gói rỗng"))?;
     if name != "manifest.json" || size > 65536 {
-        return Err("Gói không hợp lệ: thiếu manifest.json ở đầu".into());
+        return Err(crate::msg!("update.no_manifest", "Gói không hợp lệ: thiếu manifest.json ở đầu"));
     }
     let mut mbuf = Vec::new();
     (&mut r).take(size).read_to_end(&mut mbuf).map_err(ioe)?;
@@ -225,11 +225,11 @@ pub fn h_apply(cfg: &Config, bundle: &str) -> Result<String, String> {
     } else if cfg.allow_unsigned_updates {
         crate::info!("update: UNSIGNED bundle accepted (allow_unsigned_updates)");
     } else {
-        return Err("Gói cập nhật chưa được ký — từ chối cài".into());
+        return Err(crate::msg!("update.unsigned", "Gói cập nhật chưa được ký — từ chối cài"));
     }
     let m: Manifest = serde_json::from_slice(&mbuf).map_err(|e| format!("manifest: {e}"))?;
     if m.board != cfg.board {
-        return Err(format!("Gói dành cho {}, máy này là {}", m.board, cfg.board));
+        return Err(crate::msg!("update.wrong_board", "Gói dành cho {bundle}, máy này là {board}", bundle = m.board, board = cfg.board));
     }
 
     let kernel_new = cfg.boot_dir.join(format!("Image-{target}.new"));
@@ -250,7 +250,7 @@ pub fn h_apply(cfg: &Config, bundle: &str) -> Result<String, String> {
                 kernel_ok = hex(&hr.hasher.finalize()) == m.kernel_sha256;
                 if !kernel_ok {
                     let _ = fs::remove_file(&kernel_new);
-                    return Err("Kernel sai checksum — gói bị hỏng".into());
+                    return Err(crate::msg!("update.kernel_checksum", "Kernel sai checksum — gói bị hỏng"));
                 }
             }
             "rootfs.ext4.gz" => {
@@ -263,11 +263,11 @@ pub fn h_apply(cfg: &Config, bundle: &str) -> Result<String, String> {
                 io::copy(&mut hr, &mut io::sink()).map_err(ioe)?;
                 out.sync_all().map_err(ioe)?;
                 if written > part_size {
-                    return Err("Rootfs lớn hơn phân vùng".into());
+                    return Err(crate::msg!("update.rootfs_size", "Rootfs lớn hơn phân vùng"));
                 }
                 rootfs_ok = hex(&hr.hasher.finalize()) == m.rootfs_sha256;
                 if !rootfs_ok {
-                    return Err("Rootfs sai checksum — gói bị hỏng, hệ thống hiện tại không bị ảnh hưởng".into());
+                    return Err(crate::msg!("update.rootfs_checksum", "Rootfs sai checksum — gói bị hỏng, hệ thống hiện tại không bị ảnh hưởng"));
                 }
             }
             _ => {
@@ -279,7 +279,7 @@ pub fn h_apply(cfg: &Config, bundle: &str) -> Result<String, String> {
     }
     if !(kernel_ok && rootfs_ok) {
         let _ = fs::remove_file(&kernel_new);
-        return Err("Gói thiếu Image hoặc rootfs.ext4.gz".into());
+        return Err(crate::msg!("update.incomplete", "Gói thiếu Image hoặc rootfs.ext4.gz"));
     }
 
     fs::rename(&kernel_new, cfg.boot_dir.join(format!("Image-{target}"))).map_err(ioe)?;
@@ -351,7 +351,7 @@ fn releases_url(repo: &str) -> String {
 pub fn check(cfg: &Config) -> Online {
     let mut o = Online { checked_at: util::now_secs(), ..Default::default() };
     if !clock_ok() {
-        o.error = Some("Đồng hồ hệ thống chưa đúng (đang chờ đồng bộ NTP)".into());
+        o.error = Some(crate::msg!("update.clock", "Đồng hồ hệ thống chưa đúng (đang chờ đồng bộ NTP)"));
         return o;
     }
     let url = releases_url(&cfg.update_repo);
@@ -361,7 +361,7 @@ pub fn check(cfg: &Config) -> Online {
     }) {
         Ok(v) => v,
         Err(e) => {
-            o.error = Some(format!("Không kiểm tra được bản mới: {e}"));
+            o.error = Some(crate::msg!("update.check_failed", "Không kiểm tra được bản mới: {e}", e = e));
             return o;
         }
     };
@@ -386,16 +386,16 @@ pub fn check(cfg: &Config) -> Online {
 /// Download the bundle (HTTPS, redirects followed) to `dest`, reporting progress.
 pub fn download(url: &str, size: u64, dest: &Path, progress: &dyn Fn(u64)) -> Result<(), String> {
     if !url.starts_with("https://") {
-        return Err("Chỉ tải cập nhật qua HTTPS".into());
+        return Err(crate::msg!("update.https_only", "Chỉ tải cập nhật qua HTTPS"));
     }
     let part = dest.with_extension("part");
-    let resp = agent().get(url).call().map_err(|e| format!("Tải gói cập nhật thất bại: {e}"))?;
+    let resp = agent().get(url).call().map_err(|e| crate::msg!("update.download_failed", "Tải gói cập nhật thất bại: {e}", e = e))?;
     let mut reader = resp.into_reader().take(size.max(1) + 1);
     let mut f = File::create(&part).map_err(ioe)?;
     let mut buf = vec![0u8; 256 * 1024];
     let mut done = 0u64;
     loop {
-        let n = reader.read(&mut buf).map_err(|e| format!("Mất kết nối khi tải: {e}"))?;
+        let n = reader.read(&mut buf).map_err(|e| crate::msg!("update.connection_lost", "Mất kết nối khi tải: {e}", e = e))?;
         if n == 0 {
             break;
         }
@@ -407,14 +407,14 @@ pub fn download(url: &str, size: u64, dest: &Path, progress: &dyn Fn(u64)) -> Re
     drop(f);
     if size > 0 && done != size {
         let _ = fs::remove_file(&part);
-        return Err(format!("Tải thiếu dữ liệu ({done}/{size} byte)"));
+        return Err(crate::msg!("update.truncated", "Tải thiếu dữ liệu ({done}/{size} byte)", done = done, size = size));
     }
     fs::rename(&part, dest).map_err(ioe)
 }
 
 fn switch_slot(cfg: &Config, slot: &str) -> Result<(), String> {
     if !cfg.boot_dir.join(format!("Image-{slot}")).exists() {
-        return Err(format!("Slot {slot} chưa có kernel"));
+        return Err(crate::msg!("update.no_kernel", "Slot {slot} chưa có kernel", slot = slot));
     }
     let content = format!("kernel=Image-{slot}\ncmdline=cmdline-{slot}.txt\n");
     util::write_atomic(&slot_file(cfg), content.as_bytes(), 0o644)
@@ -435,7 +435,7 @@ pub fn h_confirm(cfg: &Config) -> Result<String, String> {
 
 /// Boot the other slot next time.
 pub fn h_rollback(cfg: &Config) -> Result<String, String> {
-    let cur = current_slot().ok_or("Image này không hỗ trợ A/B")?;
+    let cur = current_slot().ok_or_else(|| crate::msg!("update.no_ab", "Image này không hỗ trợ A/B"))?;
     switch_slot(cfg, other(&cur))?;
     let _ = fs::remove_file(try_file(cfg));
     util::run(false, "sync", &[])?;
@@ -483,7 +483,7 @@ fn tar_entry(w: &mut impl Write, name: &str, data: &mut impl Read, len: u64) -> 
     w.write_all(&h).map_err(ioe)?;
     let n = io::copy(&mut data.take(len), w).map_err(ioe)?;
     if n != len {
-        return Err("tar: thiếu dữ liệu".into());
+        return Err(crate::msg!("update.tar_short", "tar: thiếu dữ liệu"));
     }
     w.write_all(&vec![0u8; ((512 - len % 512) % 512) as usize]).map_err(ioe)
 }

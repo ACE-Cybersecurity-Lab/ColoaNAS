@@ -20,9 +20,8 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::io::ReaderStream;
 
 use crate::{
-    alerts,
     auth::{self, AuthUser},
-    backup, files, monitor,
+    backup, files, i18n, monitor,
     netcfg::{self, FwConfig, NetConfig, Pending},
     network,
     privileged::{self, Op},
@@ -156,7 +155,7 @@ async fn auth_setup(
     Json(c): Json<Creds>,
 ) -> Result<Response, ApiError> {
     if st.auth.is_setup() {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Tài khoản quản trị đã được thiết lập"));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::msg!("auth.already_setup", "Tài khoản quản trị đã được thiết lập")));
     }
     let Creds { username, password } = c;
     let (st2, u2) = (st.clone(), username.clone());
@@ -175,7 +174,7 @@ async fn auth_login(
     if let Some(secs) = st.auth.locked_for(ip) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,
-            format!("Sai quá nhiều lần. Thử lại sau {} phút.", secs.div_ceil(60)),
+            crate::msg!("auth.locked", "Sai quá nhiều lần. Thử lại sau {minutes} phút.", minutes = secs.div_ceil(60)),
         ));
     }
     let Creds { username, password } = c;
@@ -185,7 +184,7 @@ async fn auth_login(
         st.auth.record_failure(ip);
         crate::info!("failed login for {username:?} from {ip}");
         tokio::time::sleep(Duration::from_millis(1000)).await;
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu"));
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, crate::msg!("auth.bad_login", "Sai tên đăng nhập hoặc mật khẩu")));
     }
     st.auth.record_success(ip);
     crate::info!("login {username:?} from {ip}");
@@ -213,8 +212,9 @@ async fn auth_password(AuthUser(user): AuthUser, State(st): State<Shared>, Json(
 
 // ---- system -----------------------------------------------------------------
 
-async fn get_alerts(_: AuthUser, State(st): State<Shared>) -> Json<Vec<alerts::Alert>> {
-    Json(st.alerts.lock().unwrap().clone())
+async fn get_alerts(_: AuthUser, State(st): State<Shared>) -> Json<Value> {
+    let list = st.alerts.lock().unwrap().clone();
+    Json(i18n::to_json(&list))
 }
 
 async fn sys_overview(_: AuthUser, State(st): State<Shared>) -> Json<monitor::Snapshot> {
@@ -260,7 +260,7 @@ struct Power {
 
 async fn sys_power(AuthUser(user): AuthUser, State(st): State<Shared>, Json(p): Json<Power>) -> ApiResult<Value> {
     if !matches!(p.action.as_str(), "reboot" | "poweroff") {
-        return Err(ApiError::bad("Thao tác không hợp lệ"));
+        return Err(ApiError::bad(crate::msg!("sys.bad_action", "Thao tác không hợp lệ")));
     }
     crate::info!("{} requested by {user:?}", p.action);
     tokio::spawn(async move {
@@ -303,8 +303,8 @@ async fn sys_restore(AuthUser(user): AuthUser, State(st): State<Shared>, Json(b)
 async fn update_status(_: AuthUser, State(st): State<Shared>) -> Json<Value> {
     let s = st.settings.lock().unwrap().clone();
     let mut v = serde_json::to_value(update::status(&st.cfg)).unwrap_or_default();
-    v["online"] = serde_json::to_value(st.online.lock().unwrap().clone()).unwrap_or_default();
-    v["job"] = serde_json::to_value(st.job.lock().unwrap().clone()).unwrap_or_default();
+    v["online"] = i18n::to_json(&*st.online.lock().unwrap());
+    v["job"] = i18n::to_json(&*st.job.lock().unwrap());
     v["auto_update"] = json!(s.auto_update);
     v["update_hour"] = json!(s.update_hour);
     v["tz_offset"] = json!(s.tz_offset);
@@ -312,11 +312,12 @@ async fn update_status(_: AuthUser, State(st): State<Shared>) -> Json<Value> {
     Json(v)
 }
 
-async fn update_check(_: AuthUser, State(st): State<Shared>) -> ApiResult<update::Online> {
+async fn update_check(_: AuthUser, State(st): State<Shared>) -> ApiResult<Value> {
     let st2 = st.clone();
     let o = blocking(move || Ok(update::check(&st2.cfg))).await?;
-    *st.online.lock().unwrap() = o.clone();
-    Ok(Json(o))
+    let v = i18n::to_json(&o);
+    *st.online.lock().unwrap() = o;
+    Ok(Json(v))
 }
 
 /// Download + verify + stage the latest release in the background.
@@ -324,12 +325,12 @@ async fn update_install(AuthUser(user): AuthUser, State(st): State<Shared>) -> A
     {
         let o = st.online.lock().unwrap();
         if !o.available {
-            return Err(ApiError::bad("Chưa có bản mới — bấm \"Kiểm tra\" trước"));
+            return Err(ApiError::bad(crate::msg!("update.check_first", "Chưa có bản mới — bấm \"Kiểm tra\" trước")));
         }
     }
     let busy = matches!(st.job.lock().unwrap().state.as_str(), "downloading" | "installing");
     if busy {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Đang cập nhật"));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::msg!("update.busy", "Đang cập nhật")));
     }
     crate::info!("OTA update requested by {user:?}");
     tokio::task::spawn_blocking(move || {
@@ -348,7 +349,7 @@ struct UpdateSettings {
 
 async fn update_settings(_: AuthUser, State(st): State<Shared>, Json(u): Json<UpdateSettings>) -> ApiResult<Value> {
     if !matches!(u.auto_update.as_str(), "off" | "notify" | "install") || u.update_hour > 23 {
-        return Err(ApiError::bad("Cài đặt không hợp lệ"));
+        return Err(ApiError::bad(crate::msg!("update.bad_settings", "Cài đặt không hợp lệ")));
     }
     let mut s = st.settings.lock().unwrap().clone();
     s.auto_update = u.auto_update;
@@ -363,15 +364,15 @@ async fn update_settings(_: AuthUser, State(st): State<Shared>, Json(u): Json<Up
 pub fn ota_install(st: &Shared) -> Result<String, String> {
     let o = st.online.lock().unwrap().clone();
     let (Some(url), Some(version)) = (o.asset_url.clone(), o.latest.clone()) else {
-        return Err("Chưa có bản mới".into());
+        return Err(crate::msg!("update.none", "Chưa có bản mới"));
     };
     if !o.available {
-        return Err("Đang chạy bản mới nhất".into());
+        return Err(crate::msg!("update.latest", "Đang chạy bản mới nhất"));
     }
     {
         let mut j = st.job.lock().unwrap();
         if matches!(j.state.as_str(), "downloading" | "installing") {
-            return Err("Đang cập nhật".into());
+            return Err(crate::msg!("update.busy", "Đang cập nhật"));
         }
         *j = update::Job { state: "downloading".into(), version: version.clone(), total: o.asset_size, ..Default::default() };
     }
@@ -507,16 +508,17 @@ struct PathReq {
 async fn storage_disks(_: AuthUser, State(st): State<Shared>) -> ApiResult<Value> {
     let st2 = st.clone();
     let disks = blocking(move || Ok(storage::list(&st2.cfg))).await?;
-    let smart = st.smart.lock().unwrap().clone();
+    let smart = i18n::to_json(&*st.smart.lock().unwrap());
     Ok(Json(json!({ "disks": disks, "smart": smart })))
 }
 
-async fn storage_smart(_: AuthUser, State(st): State<Shared>, Path(disk): Path<String>) -> ApiResult<storage::Smart> {
+async fn storage_smart(_: AuthUser, State(st): State<Shared>, Path(disk): Path<String>) -> ApiResult<Value> {
     let st2 = st.clone();
     let d = disk.clone();
     let s = blocking(move || Ok(storage::smart(&st2.cfg, &d))).await?;
-    st.smart.lock().unwrap().insert(disk, s.clone());
-    Ok(Json(s))
+    let v = i18n::to_json(&s);
+    st.smart.lock().unwrap().insert(disk, s);
+    Ok(Json(v))
 }
 
 async fn storage_mount(_: AuthUser, State(st): State<Shared>, Json(r): Json<DeviceReq>) -> ApiResult<Value> {
@@ -605,7 +607,7 @@ async fn files_download(_: AuthUser, State(st): State<Shared>, Query(q): Query<F
     let file = tokio::fs::File::open(&real).await.map_err(|e| ApiError::bad(e.to_string()))?;
     let meta = file.metadata().await.map_err(|e| ApiError::bad(e.to_string()))?;
     if meta.is_dir() {
-        return Err(ApiError::bad("Không tải được cả thư mục"));
+        return Err(ApiError::bad(crate::msg!("files.no_dir_download", "Không tải được cả thư mục")));
     }
     let name = real.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
     let ascii: String = name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
@@ -625,7 +627,7 @@ async fn files_download(_: AuthUser, State(st): State<Shared>, Query(q): Query<F
 /// half-written file under the real name).
 async fn stream_to_file(body: Body, part: &std::path::Path, target: &std::path::Path) -> Result<u64, ApiError> {
     let err = |e: std::io::Error| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => ApiError::bad("Không có quyền ghi (thử 'Sửa quyền' ở trang Ổ đĩa)"),
+        std::io::ErrorKind::PermissionDenied => ApiError::bad(crate::msg!("files.no_write", "Không có quyền ghi (thử 'Sửa quyền' ở trang Ổ đĩa)")),
         _ => ApiError::bad(e.to_string()),
     };
     let mut f = tokio::fs::File::create(part).await.map_err(err)?;
@@ -637,7 +639,7 @@ async fn stream_to_file(body: Body, part: &std::path::Path, target: &std::path::
                 total += c.len() as u64;
                 f.write_all(&c).await.map_err(err)
             }
-            Err(_) => Err(ApiError::bad("Tải lên bị gián đoạn")),
+            Err(_) => Err(ApiError::bad(crate::msg!("files.upload_interrupted", "Tải lên bị gián đoạn"))),
         };
         if let Err(e) = res {
             drop(f);
@@ -691,7 +693,7 @@ struct PathsReq {
 
 async fn files_delete(_: AuthUser, State(st): State<Shared>, Json(r): Json<PathsReq>) -> ApiResult<Value> {
     if r.paths.len() > 1000 {
-        return Err(ApiError::bad("Quá nhiều mục"));
+        return Err(ApiError::bad(crate::msg!("files.too_many", "Quá nhiều mục")));
     }
     let n = blocking(move || files::delete(&st.cfg, &r.paths)).await?;
     Ok(Json(json!({ "ok": true, "moved": n })))
@@ -707,11 +709,14 @@ struct TrashReq {
     mount: Option<String>,
     #[serde(default)]
     id: Option<String>,
+    /// UI language, for the name of a file restored next to an existing one.
+    #[serde(default)]
+    lang: String,
 }
 
 async fn trash_restore(_: AuthUser, State(st): State<Shared>, Json(r): Json<TrashReq>) -> ApiResult<Value> {
-    let (Some(m), Some(id)) = (r.mount, r.id) else { return Err(ApiError::bad("Thiếu mount/id")) };
-    let path = blocking(move || files::trash_restore(&st.cfg, &m, &id)).await?;
+    let (Some(m), Some(id)) = (r.mount, r.id) else { return Err(ApiError::bad(crate::msg!("trash.missing_id", "Thiếu mount/id"))) };
+    let path = blocking(move || files::trash_restore(&st.cfg, &m, &id, &r.lang)).await?;
     Ok(Json(json!({ "ok": true, "path": path })))
 }
 
@@ -782,7 +787,7 @@ async fn net_info(_: AuthUser, State(st): State<Shared>) -> ApiResult<Value> {
 /// Apply a network or firewall change and arm the rollback timer.
 async fn begin_change(st: Shared, net: Option<NetConfig>, fw: Option<FwConfig>) -> Result<Pending, ApiError> {
     if st.pending.lock().unwrap().is_some() {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Đang có một thay đổi mạng chờ xác nhận"));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::msg!("net.pending", "Đang có một thay đổi mạng chờ xác nhận")));
     }
     let kind = if net.is_some() { "network" } else { "firewall" };
     let st2 = st.clone();
@@ -864,7 +869,7 @@ async fn net_confirm(State(st): State<Shared>, Json(r): Json<ConfirmReq>) -> Api
             _ => None,
         }
     };
-    let Some(p) = p else { return Err(ApiError::bad("Mã xác nhận không đúng hoặc đã hết hạn")) };
+    let Some(p) = p else { return Err(ApiError::bad(crate::msg!("net.bad_token", "Mã xác nhận không đúng hoặc đã hết hạn"))) };
     blocking(move || {
         if let Some(n) = &p.new_net {
             netcfg::save_net(&st.cfg, n)?;

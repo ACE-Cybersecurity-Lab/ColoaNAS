@@ -10,6 +10,7 @@ mod auth;
 mod backup;
 mod config;
 mod files;
+mod i18n;
 mod monitor;
 mod netcfg;
 mod network;
@@ -120,7 +121,7 @@ fn main() {
 }
 
 fn die(msg: &str) -> ! {
-    eprintln!("coloanasd: {msg}");
+    eprintln!("coloanasd: {}", i18n::log_text(msg));
     std::process::exit(1)
 }
 

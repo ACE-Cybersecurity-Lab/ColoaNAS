@@ -4,21 +4,21 @@
 
 **A security-first NAS operating system for the Raspberry Pi 3, managed from a Rust web UI.** Flash the card, plug in a network cable and a USB disk, then open `https://<IP>:8443`. It is a complete OS image, not a set of packages for Raspberry Pi OS, and it is designed to run in 1 GB of RAM.
 
-![ColoaNAS dashboard](docs/overview.png)
+![ColoaNAS dashboard](docs/overview-en.png)
 
 <details>
 <summary>More screenshots</summary>
 
 | Storage | Security |
 |---|---|
-| ![Storage page](docs/storage.png) | ![Security page](docs/security.png) |
+| ![Storage page](docs/storage-en.png) | ![Security page](docs/security-en.png) |
 
-![Dark theme](docs/overview-dark.png)
+![Dark theme](docs/overview-dark-en.png)
 
 </details>
 
 > [!NOTE]
-> ColoaNAS is young. It boots and runs on a real Raspberry Pi 3B, but keep a second copy of anything important. The x86_64 ISO is built by CI and has not been tested on real PCs yet. The web UI is currently in Vietnamese.
+> ColoaNAS is young. It boots and runs on a real Raspberry Pi 3B, but keep a second copy of anything important. The x86_64 ISO is built by CI and has not been tested on real PCs yet. The web UI is available in English and Vietnamese: it follows the browser language, and you can switch on the login page or in the user menu.
 
 **[Download the latest release](../../releases/latest)** · [Report a vulnerability](SECURITY.md)
 
@@ -91,7 +91,7 @@ node dev/mock-server.mjs   # http://localhost:8080, admin / coloanas123
 | Layer | Technology |
 |---|---|
 | Management daemon | Rust, axum, tokio, rustls, argon2, ed25519-dalek; one static musl binary |
-| Web UI | Plain HTML, CSS and JavaScript embedded in the binary; no framework, no build step |
+| Web UI | Plain HTML, CSS and JavaScript embedded in the binary; no framework, no build step; translations in `frontend/i18n.js` |
 | OS | Buildroot, BusyBox init, musl, ksmbd, nfs-utils, nftables, smartmontools, zram |
 | Image | A/B root file systems, separate state partition |
 

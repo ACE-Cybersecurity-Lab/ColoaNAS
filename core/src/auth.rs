@@ -84,7 +84,7 @@ impl AuthStore {
         let password_hash = hash_password(password)?;
         let mut f = self.file.lock().unwrap();
         if f.admin.is_some() {
-            return Err("Tài khoản quản trị đã tồn tại".into());
+            return Err(crate::msg!("auth.admin_exists", "Tài khoản quản trị đã tồn tại"));
         }
         let next = AuthFile { admin: Some(Admin { username: username.into(), password_hash }) };
         self.save(&next)?;
@@ -104,7 +104,7 @@ impl AuthStore {
     /// Changes the password and logs out every session.
     pub fn change_password(&self, username: &str, old: &str, new: &str) -> Result<(), String> {
         if !self.verify(username, old) {
-            return Err("Mật khẩu hiện tại không đúng".into());
+            return Err(crate::msg!("auth.bad_current_password", "Mật khẩu hiện tại không đúng"));
         }
         validate_password(new)?;
         let password_hash = hash_password(new)?;
@@ -211,16 +211,16 @@ fn validate_username(u: &str) -> Result<(), String> {
     let ok = !u.is_empty()
         && u.len() <= 32
         && u.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
-    if ok { Ok(()) } else { Err("Tên đăng nhập chỉ gồm chữ, số, _ - . (tối đa 32 ký tự)".into()) }
+    if ok { Ok(()) } else { Err(crate::msg!("auth.bad_username", "Tên đăng nhập chỉ gồm chữ, số, _ - . (tối đa 32 ký tự)")) }
 }
 
 fn validate_password(p: &str) -> Result<(), String> {
     let n = p.chars().count();
     if !(8..=128).contains(&n) {
-        return Err("Mật khẩu cần từ 8 đến 128 ký tự".into());
+        return Err(crate::msg!("auth.password_length", "Mật khẩu cần từ 8 đến 128 ký tự"));
     }
     if p.chars().any(char::is_control) {
-        return Err("Mật khẩu chứa ký tự không hợp lệ".into());
+        return Err(crate::msg!("auth.password_chars", "Mật khẩu chứa ký tự không hợp lệ"));
     }
     Ok(())
 }
@@ -248,7 +248,7 @@ impl FromRequestParts<Shared> for AuthUser {
 
     async fn from_request_parts(parts: &mut Parts, st: &Shared) -> Result<Self, Self::Rejection> {
         session_user(st, &parts.headers).map(AuthUser).ok_or_else(|| {
-            ApiError::new(StatusCode::UNAUTHORIZED, "Chưa đăng nhập hoặc phiên đã hết hạn")
+            ApiError::new(StatusCode::UNAUTHORIZED, crate::msg!("auth.required", "Chưa đăng nhập hoặc phiên đã hết hạn"))
         })
     }
 }

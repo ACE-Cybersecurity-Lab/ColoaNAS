@@ -277,14 +277,14 @@ pub fn data_mount_of(cfg: &Config, p: &Path) -> Option<PathBuf> {
 
 fn find(cfg: &Config, name: &str) -> Result<(Disk, Partition), String> {
     if !valid_devname(name) {
-        return Err("Tên thiết bị không hợp lệ".into());
+        return Err(crate::msg!("storage.bad_name", "Tên thiết bị không hợp lệ"));
     }
     let disks = list(cfg);
     for d in &disks {
         let found = d.partitions.iter().find(|p| p.name == name).cloned();
         if let Some(p) = found {
             if d.system {
-                return Err("Không thể thao tác trên thẻ nhớ hệ thống".into());
+                return Err(crate::msg!("storage.system_card", "Không thể thao tác trên thẻ nhớ hệ thống"));
             }
             return Ok((d.clone(), p));
         }
@@ -294,10 +294,20 @@ fn find(cfg: &Config, name: &str) -> Result<(Disk, Partition), String> {
         .filter(|d| !d.system)
         .flat_map(|d| d.partitions.iter().map(|p| p.name.clone()).chain(std::iter::once(d.name.clone())))
         .collect();
-    Err(format!(
-        "Không tìm thấy phân vùng {name} — ổ có thể vừa bị ngắt/cắm lại (nguồn USB yếu?). Đang có: {}. Bấm \"Làm mới\".",
-        if present.is_empty() { "không có ổ dữ liệu nào".to_string() } else { present.join(", ") }
-    ))
+    Err(if present.is_empty() {
+        crate::msg!(
+            "storage.part_not_found_none",
+            "Không tìm thấy phân vùng {name} — ổ có thể vừa bị ngắt/cắm lại (nguồn USB yếu?). Đang có: không có ổ dữ liệu nào. Bấm \"Làm mới\".",
+            name = name
+        )
+    } else {
+        crate::msg!(
+            "storage.part_not_found",
+            "Không tìm thấy phân vùng {name} — ổ có thể vừa bị ngắt/cắm lại (nguồn USB yếu?). Đang có: {present}. Bấm \"Làm mới\".",
+            name = name,
+            present = present.join(", ")
+        )
+    })
 }
 
 /// `blkid` output, completed with filesystem types read straight from the
@@ -371,16 +381,16 @@ fn dir_in_use(p: &Path) -> bool {
 pub fn mount(cfg: &Config, name: &str) -> Result<String, String> {
     let (_disk, part) = find(cfg, name)?;
     if let Some(mp) = &part.mountpoint {
-        return Err(format!("{name} đã được mount tại {mp}"));
+        return Err(crate::msg!("storage.mounted_at", "{name} đã được mount tại {path}", name = name, path = mp));
     }
-    let fstype = part.fstype.clone().ok_or("Phân vùng chưa có filesystem — hãy format trước")?;
+    let fstype = part.fstype.clone().ok_or_else(|| crate::msg!("storage.no_fs", "Phân vùng chưa có filesystem — hãy format trước"))?;
     let base = part.label.as_deref().map(sanitize).filter(|s| !s.is_empty()).unwrap_or_else(|| name.to_string());
     let mut mp = cfg.mount_root.join(&base);
     if dir_in_use(&mp) {
         mp = cfg.mount_root.join(format!("{base}-{name}"));
     }
     if dir_in_use(&mp) {
-        return Err(format!("{} đang được dùng", mp.display()));
+        return Err(crate::msg!("storage.path_busy", "{path} đang được dùng", path = mp.display()));
     }
     let mps = mp.to_string_lossy().into_owned();
     privileged::call(cfg, Op::Mount { dev: name.into(), mountpoint: mps.clone(), fstype })?;
@@ -392,9 +402,9 @@ pub fn mount(cfg: &Config, name: &str) -> Result<String, String> {
 
 pub fn unmount(cfg: &Config, name: &str, share_paths: &[String]) -> Result<(), String> {
     let (_disk, part) = find(cfg, name)?;
-    let mp = part.mountpoint.ok_or_else(|| format!("{name} chưa được mount"))?;
+    let mp = part.mountpoint.ok_or_else(|| crate::msg!("storage.name_not_mounted", "{name} chưa được mount", name = name))?;
     if let Some(s) = share_paths.iter().find(|s| Path::new(s).starts_with(&mp)) {
-        return Err(format!("Chia sẻ {s} đang nằm trên ổ này — hãy xóa chia sẻ trước"));
+        return Err(crate::msg!("storage.has_share", "Chia sẻ {path} đang nằm trên ổ này — hãy xóa chia sẻ trước", path = s));
     }
     privileged::call(cfg, Op::Umount { mountpoint: mp.clone() })?;
     forget(cfg, &mp);
@@ -403,12 +413,12 @@ pub fn unmount(cfg: &Config, name: &str, share_paths: &[String]) -> Result<(), S
 
 pub fn format(cfg: &Config, name: &str, label: &str, confirm: &str) -> Result<(), String> {
     if confirm != name {
-        return Err("Tên xác nhận không khớp — chưa format".into());
+        return Err(crate::msg!("storage.confirm_format", "Tên xác nhận không khớp — chưa format"));
     }
     validate_label(label)?;
     let (_disk, part) = find(cfg, name)?;
     if part.mountpoint.is_some() {
-        return Err("Hãy tháo (unmount) phân vùng trước khi format".into());
+        return Err(crate::msg!("storage.unmount_first", "Hãy tháo (unmount) phân vùng trước khi format"));
     }
     privileged::call(cfg, Op::Mkfs { dev: name.into(), label: label.trim().into() }).map(|_| ())
 }
@@ -416,15 +426,15 @@ pub fn format(cfg: &Config, name: &str, label: &str, confirm: &str) -> Result<()
 /// Wipe a whole disk: new GPT table with one ext4 partition.
 pub fn initialize(cfg: &Config, disk: &str, label: &str, confirm: &str) -> Result<(), String> {
     if confirm != disk {
-        return Err("Tên xác nhận không khớp — chưa khởi tạo".into());
+        return Err(crate::msg!("storage.confirm_init", "Tên xác nhận không khớp — chưa khởi tạo"));
     }
     validate_label(label)?;
-    let d = list(cfg).into_iter().find(|d| d.name == disk).ok_or("Không tìm thấy ổ")?;
+    let d = list(cfg).into_iter().find(|d| d.name == disk).ok_or_else(|| crate::msg!("storage.disk_not_found", "Không tìm thấy ổ"))?;
     if d.system {
-        return Err("Không thể khởi tạo thẻ nhớ hệ thống".into());
+        return Err(crate::msg!("storage.init_system_card", "Không thể khởi tạo thẻ nhớ hệ thống"));
     }
     if let Some(p) = d.partitions.iter().find(|p| p.mountpoint.is_some()) {
-        return Err(format!("Hãy tháo {} trước", p.name));
+        return Err(crate::msg!("storage.unmount_part", "Hãy tháo {name} trước", name = p.name));
     }
     privileged::call(cfg, Op::Initialize { disk: disk.into(), label: label.trim().into() }).map(|_| ())
 }
@@ -436,7 +446,7 @@ pub fn fix_owner(cfg: &Config, mountpoint: &str) -> Result<(), String> {
 fn validate_label(label: &str) -> Result<(), String> {
     let label = label.trim();
     if label.len() > 16 || !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("Nhãn chỉ gồm chữ, số, - và _ (tối đa 16 ký tự)".into());
+        return Err(crate::msg!("storage.bad_label", "Nhãn chỉ gồm chữ, số, - và _ (tối đa 16 ký tự)"));
     }
     Ok(())
 }
@@ -541,7 +551,7 @@ pub fn smart(cfg: &Config, disk: &str) -> Smart {
 pub fn parse_smart(disk: &str, json: &str) -> Smart {
     let mut s = Smart { disk: disk.into(), ..Default::default() };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        s.message = Some("Ổ không hỗ trợ SMART (hoặc hộp USB không chuyển tiếp lệnh)".into());
+        s.message = Some(crate::msg!("smart.unsupported", "Ổ không hỗ trợ SMART (hoặc hộp USB không chuyển tiếp lệnh)"));
         return s;
     };
     s.passed = v.pointer("/smart_status/passed").and_then(|x| x.as_bool());
@@ -567,7 +577,7 @@ pub fn parse_smart(disk: &str, json: &str) -> Smart {
             .pointer("/smartctl/messages/0/string")
             .and_then(|x| x.as_str())
             .map(String::from)
-            .or(Some("Không đọc được SMART".into()));
+            .or_else(|| Some(crate::msg!("smart.unreadable", "Không đọc được SMART")));
     }
     s
 }
@@ -576,11 +586,11 @@ pub fn parse_smart(disk: &str, json: &str) -> Smart {
 
 fn h_check_data_dev(cfg: &Config, name: &str) -> Result<(), String> {
     if !valid_devname(name) || !Path::new("/sys/class/block").join(name).exists() {
-        return Err("Thiết bị không hợp lệ".into());
+        return Err(crate::msg!("storage.bad_device", "Thiết bị không hợp lệ"));
     }
     if let Some(sys) = system_disk(cfg) {
         if name.starts_with(&sys) {
-            return Err("Từ chối: đây là ổ hệ thống".into());
+            return Err(crate::msg!("storage.system_disk", "Từ chối: đây là ổ hệ thống"));
         }
     }
     Ok(())
@@ -596,7 +606,7 @@ fn h_check_mountpoint(cfg: &Config, mp: &str) -> Result<PathBuf, String> {
     let p = Path::new(mp);
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if p.parent() != Some(cfg.mount_root.as_path()) || name.is_empty() || sanitize(name) != name {
-        return Err("Điểm mount không hợp lệ".into());
+        return Err(crate::msg!("storage.bad_mountpoint", "Điểm mount không hợp lệ"));
     }
     Ok(p.to_path_buf())
 }
@@ -605,7 +615,7 @@ pub fn h_mount(cfg: &Config, dev: &str, mountpoint: &str, fstype: &str) -> Resul
     h_check_data_dev(cfg, dev)?;
     let mp = h_check_mountpoint(cfg, mountpoint)?;
     if h_is_dev_mounted(dev) || is_mountpoint(&mp) {
-        return Err("Đã được mount".into());
+        return Err(crate::msg!("storage.mounted", "Đã được mount"));
     }
     let owner = format!("uid={},gid={},umask=002", cfg.share_uid, cfg.share_gid);
     let (t, opts) = match fstype {
@@ -613,14 +623,14 @@ pub fn h_mount(cfg: &Config, dev: &str, mountpoint: &str, fstype: &str) -> Resul
         "vfat" => ("vfat", format!("noatime,nodev,nosuid,noexec,{owner},utf8")),
         "exfat" => ("exfat", format!("noatime,nodev,nosuid,noexec,{owner}")),
         "ntfs" => ("ntfs3", format!("noatime,nodev,nosuid,noexec,{owner}")),
-        other => return Err(format!("Chưa hỗ trợ filesystem {other}")),
+        other => return Err(crate::msg!("storage.fs_unsupported", "Chưa hỗ trợ filesystem {fs}", fs = other)),
     };
     let devpath = format!("/dev/{dev}");
     if t == "ext4" && !cfg.dry_run {
         // Repair what can be repaired automatically after a power cut.
         let (code, _) = util::run_status("e2fsck", &["-p", &devpath])?;
         if code >= 4 {
-            return Err(format!("Filesystem trên {dev} có lỗi cần sửa thủ công (e2fsck mã {code})"));
+            return Err(crate::msg!("storage.fs_errors", "Filesystem trên {dev} có lỗi cần sửa thủ công (e2fsck mã {code})", dev = dev, code = code));
         }
     }
     if !cfg.dry_run {
@@ -635,7 +645,7 @@ pub fn h_mount(cfg: &Config, dev: &str, mountpoint: &str, fstype: &str) -> Resul
 pub fn h_umount(cfg: &Config, mountpoint: &str) -> Result<String, String> {
     let mp = h_check_mountpoint(cfg, mountpoint)?;
     if !cfg.dry_run && !is_mountpoint(&mp) {
-        return Err("Chưa được mount".into());
+        return Err(crate::msg!("storage.not_mounted", "Chưa được mount"));
     }
     let mps = mp.to_string_lossy().into_owned();
     util::run(cfg.dry_run, "sync", &[])?;
@@ -660,7 +670,7 @@ pub fn h_mkfs(cfg: &Config, dev: &str, label: &str) -> Result<String, String> {
     h_check_data_dev(cfg, dev)?;
     validate_label(label)?;
     if h_is_dev_mounted(dev) {
-        return Err("Phân vùng đang được mount".into());
+        return Err(crate::msg!("storage.part_mounted", "Phân vùng đang được mount"));
     }
     let devpath = format!("/dev/{dev}");
     // The share owner owns the new filesystem root, so SMB/web users can write.
@@ -673,10 +683,10 @@ pub fn h_initialize(cfg: &Config, disk: &str, label: &str) -> Result<String, Str
     h_check_data_dev(cfg, disk)?;
     validate_label(label)?;
     if !Path::new("/sys/block").join(disk).exists() {
-        return Err("Chỉ khởi tạo được cả ổ (không phải phân vùng)".into());
+        return Err(crate::msg!("storage.whole_disk_only", "Chỉ khởi tạo được cả ổ (không phải phân vùng)"));
     }
     if h_is_dev_mounted(disk) {
-        return Err("Ổ đang có phân vùng được mount".into());
+        return Err(crate::msg!("storage.disk_has_mounts", "Ổ đang có phân vùng được mount"));
     }
     let devpath = format!("/dev/{disk}");
     let have = |tool: &str| ["/sbin", "/usr/sbin", "/bin", "/usr/bin"].iter().any(|d| Path::new(d).join(tool).exists());
@@ -708,13 +718,13 @@ pub fn h_initialize(cfg: &Config, disk: &str, label: &str) -> Result<String, Str
 /// Create a share directory and hand root-owned dirs to the share user.
 pub fn h_prepare_dir(cfg: &Config, path: &str) -> Result<String, String> {
     let p = crate::files::normalize(cfg, path)?;
-    data_mount_of(cfg, &p).ok_or("Thư mục phải nằm trên ổ dữ liệu đã mount")?;
+    data_mount_of(cfg, &p).ok_or_else(|| crate::msg!("shares.not_on_disk", "Thư mục phải nằm trên ổ dữ liệu đã mount"))?;
     if cfg.dry_run {
         return Ok(String::new());
     }
     fs::create_dir_all(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let real = fs::canonicalize(&p).map_err(|e| e.to_string())?;
-    data_mount_of(cfg, &real).ok_or("Đường dẫn trỏ ra ngoài ổ dữ liệu")?;
+    data_mount_of(cfg, &real).ok_or_else(|| crate::msg!("files.outside_disk", "Đường dẫn trỏ ra ngoài ổ dữ liệu"))?;
     let meta = fs::symlink_metadata(&real).map_err(|e| e.to_string())?;
     if meta.uid() == 0 {
         std::os::unix::fs::chown(&real, Some(cfg.share_uid), Some(cfg.share_gid)).map_err(|e| e.to_string())?;
@@ -726,7 +736,7 @@ pub fn h_prepare_dir(cfg: &Config, path: &str) -> Result<String, String> {
 pub fn h_fix_owner(cfg: &Config, path: &str) -> Result<String, String> {
     let p = h_check_mountpoint(cfg, path)?;
     if !cfg.dry_run && !is_mountpoint(&p) {
-        return Err("Chưa được mount".into());
+        return Err(crate::msg!("storage.not_mounted", "Chưa được mount"));
     }
     let owner = format!("{}:{}", cfg.share_uid, cfg.share_gid);
     let ps = p.to_string_lossy().into_owned();
@@ -737,7 +747,7 @@ pub fn h_fix_owner(cfg: &Config, path: &str) -> Result<String, String> {
 
 pub fn h_smart(cfg: &Config, disk: &str) -> Result<String, String> {
     if !valid_devname(disk) || !Path::new("/sys/block").join(disk).exists() {
-        return Err("Ổ không hợp lệ".into());
+        return Err(crate::msg!("storage.bad_disk", "Ổ không hợp lệ"));
     }
     if cfg.dry_run {
         return Ok(String::new());

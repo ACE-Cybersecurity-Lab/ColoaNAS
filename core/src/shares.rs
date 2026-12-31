@@ -107,10 +107,10 @@ impl ShareStore {
     pub fn upsert(&mut self, cfg: &Config, mut s: Share) -> Result<(), String> {
         validate_share(&mut s)?;
         if let Some(u) = s.users.iter().find(|u| !self.data.smb_users.contains(&u.name)) {
-            return Err(format!("Người dùng SMB '{}' không tồn tại", u.name));
+            return Err(crate::msg!("shares.unknown_user", "Người dùng SMB '{user}' không tồn tại", user = u.name));
         }
         if !cfg.dry_run && storage::data_mount_of(cfg, Path::new(&s.path)).is_none() {
-            return Err("Thư mục phải nằm trên ổ dữ liệu đã mount".into());
+            return Err(crate::msg!("shares.not_on_disk", "Thư mục phải nằm trên ổ dữ liệu đã mount"));
         }
         privileged::call(cfg, Op::PrepareDir { path: s.path.clone() })?;
 
@@ -119,7 +119,7 @@ impl ShareStore {
             Some(existing) => *existing = s,
             None => {
                 if next.shares.len() >= MAX_SHARES {
-                    return Err("Đã đạt số lượng chia sẻ tối đa".into());
+                    return Err(crate::msg!("shares.too_many", "Đã đạt số lượng chia sẻ tối đa"));
                 }
                 next.shares.push(s);
             }
@@ -133,7 +133,7 @@ impl ShareStore {
         let before = next.shares.len();
         next.shares.retain(|s| !s.name.eq_ignore_ascii_case(name));
         if next.shares.len() == before {
-            return Err(format!("Không có chia sẻ '{name}'"));
+            return Err(crate::msg!("shares.not_found", "Không có chia sẻ '{name}'", name = name));
         }
         self.commit(cfg, next)
     }
@@ -149,7 +149,7 @@ impl ShareStore {
         validate_smb_password(password)?;
         let exists = self.data.smb_users.iter().any(|u| u == user);
         if !exists && self.data.smb_users.len() >= MAX_USERS {
-            return Err("Đã đạt số lượng người dùng tối đa".into());
+            return Err(crate::msg!("shares.too_many_users", "Đã đạt số lượng người dùng tối đa"));
         }
         let action = if exists { "update" } else { "add" };
         privileged::call(cfg, Op::SmbUser { action: action.into(), user: user.into(), password: Some(password.into()) })?;
@@ -164,7 +164,7 @@ impl ShareStore {
 
     pub fn delete_user(&mut self, cfg: &Config, user: &str) -> Result<(), String> {
         if !self.data.smb_users.iter().any(|u| u == user) {
-            return Err(format!("Không có người dùng '{user}'"));
+            return Err(crate::msg!("shares.user_not_found", "Không có người dùng '{user}'", user = user));
         }
         // Dropping the last listed user would silently open a share to everyone.
         let used: Vec<&str> = self
@@ -175,7 +175,7 @@ impl ShareStore {
             .map(|s| s.name.as_str())
             .collect();
         if !used.is_empty() {
-            return Err(format!("'{user}' đang được gán cho chia sẻ: {} — hãy sửa chia sẻ trước", used.join(", ")));
+            return Err(crate::msg!("shares.user_in_use", "'{user}' đang được gán cho chia sẻ: {shares} — hãy sửa chia sẻ trước", user = user, shares = used.join(", ")));
         }
         privileged::call(cfg, Op::SmbUser { action: "delete".into(), user: user.into(), password: None })?;
         let mut next = self.data.clone();
@@ -205,13 +205,13 @@ pub fn validate_share(s: &mut Share) -> Result<(), String> {
     validate_share_name(&s.name)?;
     s.comment = s.comment.chars().filter(|c| !c.is_control()).take(80).collect::<String>().trim().to_string();
     if s.comment.contains(['[', ']']) {
-        return Err("Mô tả không được chứa [ ]".into());
+        return Err(crate::msg!("shares.bad_comment", "Mô tả không được chứa [ ]"));
     }
     s.path = files::normalize_str(&s.path)?;
     for u in &s.users {
         validate_smb_user(&u.name)?;
         if !matches!(u.access.as_str(), "rw" | "ro") {
-            return Err("Quyền phải là rw hoặc ro".into());
+            return Err(crate::msg!("shares.bad_access", "Quyền phải là rw hoặc ro"));
         }
     }
     s.users.sort_by(|a, b| a.name.cmp(&b.name));
@@ -221,7 +221,7 @@ pub fn validate_share(s: &mut Share) -> Result<(), String> {
     }
     s.nfs_clients = netcfg::normalize_cidrs(&s.nfs_clients)?.join(" ");
     if s.nfs && s.nfs_clients.is_empty() {
-        return Err("Hãy nhập mạng được phép truy cập NFS, ví dụ 192.168.1.0/24".into());
+        return Err(crate::msg!("shares.nfs_clients_missing", "Hãy nhập mạng được phép truy cập NFS, ví dụ 192.168.1.0/24"));
     }
     Ok(())
 }
@@ -231,7 +231,7 @@ fn validate_share_name(n: &str) -> Result<(), String> {
         && n.len() <= 32
         && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         && !RESERVED.contains(&n.to_lowercase().as_str());
-    if ok { Ok(()) } else { Err("Tên chia sẻ chỉ gồm chữ, số, _ và - (tối đa 32 ký tự)".into()) }
+    if ok { Ok(()) } else { Err(crate::msg!("shares.bad_name", "Tên chia sẻ chỉ gồm chữ, số, _ và - (tối đa 32 ký tự)")) }
 }
 
 pub fn validate_smb_user(u: &str) -> Result<(), String> {
@@ -239,13 +239,13 @@ pub fn validate_smb_user(u: &str) -> Result<(), String> {
     let ok = u.len() <= 32
         && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c == '_')
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
-    if ok { Ok(()) } else { Err("Tên người dùng: chữ thường, số, _ và -, bắt đầu bằng chữ (tối đa 32)".into()) }
+    if ok { Ok(()) } else { Err(crate::msg!("shares.bad_user", "Tên người dùng: chữ thường, số, _ và -, bắt đầu bằng chữ (tối đa 32)")) }
 }
 
 fn validate_smb_password(p: &str) -> Result<(), String> {
     let n = p.chars().count();
     if !(8..=128).contains(&n) || p.chars().any(char::is_control) {
-        return Err("Mật khẩu SMB cần 8–128 ký tự, không chứa ký tự điều khiển".into());
+        return Err(crate::msg!("shares.bad_password", "Mật khẩu SMB cần 8–128 ký tự, không chứa ký tự điều khiển"));
     }
     Ok(())
 }
@@ -352,7 +352,7 @@ pub fn h_apply_nfs(cfg: &Config, enabled: bool, shares: &[Share]) -> Result<Stri
     let live = h_live_shares(cfg, shares)?;
     util::write_atomic(&cfg.exports_file, render_exports(cfg, &live).as_bytes(), 0o644)?;
     let Some(script) = privileged::service_script(cfg, "nfs") else {
-        return if enabled { Err("Image này không có NFS server".into()) } else { Ok(String::new()) };
+        return if enabled { Err(crate::msg!("shares.no_nfs", "Image này không có NFS server")) } else { Ok(String::new()) };
     };
     if enabled {
         util::run(cfg.dry_run, &script, &["start"])?;
@@ -372,7 +372,7 @@ pub fn h_smb_user(cfg: &Config, action: &str, user: &str, password: Option<&str>
             util::run(cfg.dry_run, "ksmbd.adduser", &[flag, user, "-p", pw])
         }
         ("delete", None) => util::run(cfg.dry_run, "ksmbd.adduser", &["-d", user]),
-        _ => Err("Thao tác không hợp lệ".into()),
+        _ => Err(crate::msg!("sys.bad_action", "Thao tác không hợp lệ")),
     }
 }
 
@@ -387,10 +387,10 @@ pub fn h_read_smb_db(cfg: &Config) -> Result<String, String> {
 pub fn h_write_smb_db(cfg: &Config, content: &str) -> Result<String, String> {
     // Format: one "user:base64hash" per line — refuse anything else.
     for line in content.lines().filter(|l| !l.is_empty()) {
-        let (u, h) = line.split_once(':').ok_or("DB người dùng SMB không hợp lệ")?;
+        let (u, h) = line.split_once(':').ok_or_else(|| crate::msg!("shares.bad_db", "DB người dùng SMB không hợp lệ"))?;
         validate_smb_user(u)?;
         if h.is_empty() || !h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')) {
-            return Err("DB người dùng SMB không hợp lệ".into());
+            return Err(crate::msg!("shares.bad_db", "DB người dùng SMB không hợp lệ"));
         }
     }
     if cfg.dry_run {

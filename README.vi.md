@@ -81,7 +81,7 @@ core/src/
   update.rs      cập nhật A/B (tar + SHA-256)
   backup.rs      sao lưu/khôi phục   tls.rs  chứng chỉ, HTTPS listener
   alerts.rs  monitor.rs  network.rs  system.rs  config.rs  util.rs
-frontend/        HTML/CSS/JS thuần, nhúng vào binary
+frontend/        HTML/CSS/JS thuần, nhúng vào binary (i18n.js: bản dịch tiếng Anh)
 dev/mock-server.mjs   server giả lập để xem giao diện (Node, không phụ thuộc)
 buildroot-external/
   configs/coloanas_rpi3.fragment     gộp lên raspberrypi3_64_defconfig
@@ -125,6 +125,7 @@ BOARD=rpi3 bash scripts/build-image.sh       # hoặc BOARD=x86_64
 ## Phát triển
 
 - Chỉ chỉnh giao diện: chạy `node dev/mock-server.mjs`, sửa file trong `frontend/` rồi tải lại trình duyệt.
+- Giao diện có tiếng Việt và tiếng Anh (đổi ở trang đăng nhập hoặc menu người dùng). Khi thêm chuỗi mới, bọc trong `t('…')` (UI) hoặc `msg!("mã", "…")` (Rust), thêm bản dịch vào `frontend/i18n.js` rồi chạy `node dev/check-i18n.mjs`.
 - Daemon thật trên Linux/WSL ở chế độ dry-run: `bash scripts/dev-run.sh`. Test: `cargo test --manifest-path core/Cargo.toml`.
 
 ## Giới hạn đã biết

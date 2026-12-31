@@ -28,9 +28,19 @@ pub fn compute(st: &AppState) -> Vec<Alert> {
 
     if let Some(t) = snap.temp_c {
         if t >= 80.0 {
-            out.push(a("crit", "overview", format!("CPU quá nóng: {t:.0} °C"), "CPU đang bị hạ xung. Hãy gắn tản nhiệt hoặc quạt."));
+            out.push(a(
+                "crit",
+                "overview",
+                crate::msg!("alert.cpu_throttled", "CPU quá nóng: {temp} °C", temp = format!("{t:.0}")),
+                crate::msg!("alert.cpu_throttled.detail", "CPU đang bị hạ xung. Hãy gắn tản nhiệt hoặc quạt."),
+            ));
         } else if t >= 72.0 {
-            out.push(a("warn", "overview", format!("CPU nóng: {t:.0} °C"), "Gần ngưỡng hạ xung 80 °C."));
+            out.push(a(
+                "warn",
+                "overview",
+                crate::msg!("alert.cpu_hot", "CPU nóng: {temp} °C", temp = format!("{t:.0}")),
+                crate::msg!("alert.cpu_hot.detail", "Gần ngưỡng hạ xung 80 °C."),
+            ));
         }
     }
     // Raspberry Pi firmware logs under-voltage; it makes USB disks drop out.
@@ -40,12 +50,17 @@ pub fn compute(st: &AppState) -> Vec<Alert> {
         out.push(a(
             "warn",
             "overview",
-            format!("Nguồn điện yếu ({under} lần sụt áp)"),
-            "Ổ USB có thể bị ngắt kết nối. Dùng adapter 5V/2.5A chất lượng tốt, cáp ngắn, hoặc cắm ổ qua hub USB có nguồn riêng.",
+            crate::msg!("alert.undervoltage", "Nguồn điện yếu ({count} lần sụt áp)", count = under),
+            crate::msg!("alert.undervoltage.detail", "Ổ USB có thể bị ngắt kết nối. Dùng adapter 5V/2.5A chất lượng tốt, cáp ngắn, hoặc cắm ổ qua hub USB có nguồn riêng."),
         ));
     }
     if snap.mem_total > 0 && snap.mem_available * 10 < snap.mem_total {
-        out.push(a("warn", "system", "RAM sắp hết", "Còn dưới 10% RAM khả dụng."));
+        out.push(a(
+            "warn",
+            "system",
+            crate::msg!("alert.low_ram", "RAM sắp hết"),
+            crate::msg!("alert.low_ram.detail", "Còn dưới 10% RAM khả dụng."),
+        ));
     }
 
     let disks = storage::list(cfg);
@@ -61,45 +76,100 @@ pub fn compute(st: &AppState) -> Vec<Alert> {
             }
             let pct = used * 100 / total;
             if pct >= 97 {
-                out.push(a("crit", "storage", format!("{mp} gần đầy ({pct}%)"), "Ghi file có thể thất bại. Hãy dọn bớt dữ liệu hoặc thùng rác."));
+                out.push(a(
+                    "crit",
+                    "storage",
+                    crate::msg!("alert.disk_full", "{path} gần đầy ({pct}%)", path = mp, pct = pct),
+                    crate::msg!("alert.disk_full.detail", "Ghi file có thể thất bại. Hãy dọn bớt dữ liệu hoặc thùng rác."),
+                ));
             } else if pct >= 90 {
-                out.push(a("warn", "storage", format!("{mp} đã dùng {pct}%"), "Nên dọn bớt dữ liệu."));
+                out.push(a(
+                    "warn",
+                    "storage",
+                    crate::msg!("alert.disk_filling", "{path} đã dùng {pct}%", path = mp, pct = pct),
+                    crate::msg!("alert.disk_filling.detail", "Nên dọn bớt dữ liệu."),
+                ));
             }
         }
     }
     if data_mounted == 0 {
-        out.push(a("info", "storage", "Chưa có ổ dữ liệu", "Cắm ổ USB rồi vào Ổ đĩa để mount hoặc khởi tạo."));
+        out.push(a(
+            "info",
+            "storage",
+            crate::msg!("alert.no_disk", "Chưa có ổ dữ liệu"),
+            crate::msg!("alert.no_disk.detail", "Cắm ổ USB rồi vào Ổ đĩa để mount hoặc khởi tạo."),
+        ));
     }
 
     for s in st.smart.lock().unwrap().values() {
         if s.passed == Some(false) {
-            out.push(a("crit", "storage", format!("SMART: ổ {} báo lỗi", s.disk), "Ổ có thể sắp hỏng — hãy sao lưu dữ liệu ngay."));
+            out.push(a(
+                "crit",
+                "storage",
+                crate::msg!("alert.smart_failed", "SMART: ổ {disk} báo lỗi", disk = s.disk),
+                crate::msg!("alert.smart_failed.detail", "Ổ có thể sắp hỏng — hãy sao lưu dữ liệu ngay."),
+            ));
         }
         let bad = s.reallocated.unwrap_or(0) + s.pending.unwrap_or(0) + s.uncorrectable.unwrap_or(0);
         if bad > 0 {
-            out.push(a("warn", "storage", format!("SMART: ổ {} có {bad} sector lỗi", s.disk), "Theo dõi thêm và chuẩn bị thay ổ."));
+            out.push(a(
+                "warn",
+                "storage",
+                crate::msg!("alert.bad_sectors", "SMART: ổ {disk} có {count} sector lỗi", disk = s.disk, count = bad),
+                crate::msg!("alert.bad_sectors.detail", "Theo dõi thêm và chuẩn bị thay ổ."),
+            ));
         }
         if s.temperature_c.unwrap_or(0) >= 55 {
-            out.push(a("warn", "storage", format!("Ổ {} nóng: {} °C", s.disk, s.temperature_c.unwrap_or(0)), "Hãy để ổ nơi thoáng."));
+            out.push(a(
+                "warn",
+                "storage",
+                crate::msg!("alert.disk_hot", "Ổ {disk} nóng: {temp} °C", disk = s.disk, temp = s.temperature_c.unwrap_or(0)),
+                crate::msg!("alert.disk_hot.detail", "Hãy để ổ nơi thoáng."),
+            ));
         }
     }
 
     let settings = st.settings.lock().unwrap().clone();
     if !settings.https {
-        out.push(a("warn", "system", "HTTPS đang tắt", "Mật khẩu được gửi không mã hóa trong mạng LAN."));
+        out.push(a(
+            "warn",
+            "system",
+            crate::msg!("alert.no_https", "HTTPS đang tắt"),
+            crate::msg!("alert.no_https.detail", "Mật khẩu được gửi không mã hóa trong mạng LAN."),
+        ));
     }
     if !netcfg::load_fw(cfg).enabled {
-        out.push(a("info", "network", "Firewall đang tắt", "Bật để chỉ cho phép mạng nội bộ truy cập."));
+        out.push(a(
+            "info",
+            "network",
+            crate::msg!("alert.no_firewall", "Firewall đang tắt"),
+            crate::msg!("alert.no_firewall.detail", "Bật để chỉ cho phép mạng nội bộ truy cập."),
+        ));
     }
     if let Some(p) = st.pending.lock().unwrap().as_ref() {
-        out.push(a("warn", "network", "Thay đổi mạng đang chờ xác nhận", format!("Sẽ tự hoàn tác nếu chưa xác nhận ({}).", p.kind)));
+        out.push(a(
+            "warn",
+            "network",
+            crate::msg!("alert.net_pending", "Thay đổi mạng đang chờ xác nhận"),
+            crate::msg!("alert.net_pending.detail", "Sẽ tự hoàn tác nếu chưa xác nhận ({kind}).", kind = p.kind),
+        ));
     }
     if !cfg.dry_run && !storage::is_mountpoint(&cfg.state_dir) && Path::new("/proc/cmdline").exists() {
-        out.push(a("warn", "system", "Cấu hình không được lưu bền", format!("{} không phải phân vùng riêng.", cfg.state_dir.display())));
+        out.push(a(
+            "warn",
+            "system",
+            crate::msg!("alert.volatile_state", "Cấu hình không được lưu bền"),
+            crate::msg!("alert.volatile_state.detail", "{path} không phải phân vùng riêng.", path = cfg.state_dir.display()),
+        ));
     }
     let up = crate::update::status(cfg);
     if up.trying.is_some() {
-        out.push(a("info", "system", "Đang chạy thử bản cập nhật", "Hệ thống sẽ tự xác nhận nếu chạy ổn định."));
+        out.push(a(
+            "info",
+            "system",
+            crate::msg!("alert.update_trial", "Đang chạy thử bản cập nhật"),
+            crate::msg!("alert.update_trial.detail", "Hệ thống sẽ tự xác nhận nếu chạy ổn định."),
+        ));
     }
     out.sort_by_key(|x| match x.level {
         "crit" => 0,
