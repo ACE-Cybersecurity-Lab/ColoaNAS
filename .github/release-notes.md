@@ -4,6 +4,8 @@ Security-first NAS OS for the **Raspberry Pi 3B**, managed from a Rust web UI. N
 
 NAS OS ưu tiên bảo mật cho **Raspberry Pi 3B (1 GB RAM)**, phần quản lý viết bằng Rust, quản trị hoàn toàn qua web.
 
+The web UI is available in English and Vietnamese. / Giao diện web có tiếng Việt và tiếng Anh, đổi ở trang đăng nhập hoặc menu người dùng.
+
 > Dự án trước đây tên là **HeheNAS OS** (formerly HeheNAS OS). Máy đang chạy bản cũ cập nhật thẳng lên được, tài khoản và cấu hình giữ nguyên.
 
 ### Tải file nào?

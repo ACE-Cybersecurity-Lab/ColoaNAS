@@ -52,8 +52,8 @@ const S = {
     sdc: { disk: 'sdc', available: false, message: 'Ổ không hỗ trợ SMART (hoặc hộp USB không chuyển tiếp lệnh)', message_i18n: { code: 'smart.unsupported', params: {} } },
   },
   trash: [],
-  update: { slots: { a: '1.2.0', b: '1.1.2' }, current_slot: 'a', trying: null },
-  online: { latest: '1.2.0', available: false, checked_at: now() - 3600, asset_size: 0, notes_url: 'https://github.com/ACE-Cybersecurity-Lab/ColoaNAS/releases' },
+  update: { slots: { a: '1.3.0', b: '1.2.0' }, current_slot: 'a', trying: null },
+  online: { latest: '1.3.0', available: false, checked_at: now() - 3600, asset_size: 0, notes_url: 'https://github.com/ACE-Cybersecurity-Lab/ColoaNAS/releases' },
   job: { state: 'idle' },
   autoUpdate: { auto_update: 'install', update_hour: 3 },
 };
@@ -87,7 +87,7 @@ function snapshot() {
   const total = 948 * 2 ** 20;
   const avail = total - (212 * 2 ** 20 + Math.random() * 8 * 2 ** 20);
   return {
-    hostname: S.hostname, model: 'Raspberry Pi 3 Model B Rev 1.2', kernel: '6.12.25-v8', version: '1.2.0',
+    hostname: S.hostname, model: 'Raspberry Pi 3 Model B Rev 1.2', kernel: '6.12.25-v8', version: '1.3.0',
     cpu_percent: cpu, cpu_cores: 4, load: [0.18 + cpu / 200, 0.22, 0.19],
     mem_total: total, mem_available: avail, mem_cached: 486 * 2 ** 20, swap_total: 384 * 2 ** 20, swap_free: 380 * 2 ** 20,
     temp_c: 51 + 3 * Math.sin(t / 40) + cpu / 20, uptime_secs: now() - S.started,
@@ -142,7 +142,7 @@ const LOGS = [
   'Nov 25 08:00:03 coloanas kern.info kernel: sd 0:0:0:0: [sda] 976773168 512-byte logical blocks: (500 GB/466 GiB)',
   'Nov 25 08:00:04 coloanas daemon.info udhcpc: lease of 192.168.1.42 obtained, lease time 86400',
   'Nov 25 08:00:05 coloanas user.info coloanasd: web server running as uid 1000 (privilege-separated)',
-  'Nov 25 08:00:05 coloanas user.info coloanasd: ColoaNAS 1.2.0 — http://0.0.0.0:8080',
+  'Nov 25 08:00:05 coloanas user.info coloanasd: ColoaNAS 1.3.0 — http://0.0.0.0:8080',
   'Nov 25 08:00:05 coloanas user.info coloanasd: HTTPS on https://0.0.0.0:8443',
   'Nov 25 08:00:06 coloanas user.info coloanasd: mounted /dev/sda1 at /mnt/data',
   'Nov 25 08:00:06 coloanas kern.info kernel: ksmbd: kill command received',
@@ -179,7 +179,7 @@ async function handleApi(req, res, url) {
   await delay(120 + Math.random() * 180); // feel like a real Pi
 
   // public
-  if (p === '/api/auth/status') return send(res, 200, { setup_required: false, user: authed(req) ? S.admin.user : null, version: '1.2.0', hostname: S.hostname, secure: false, demo: true });
+  if (p === '/api/auth/status') return send(res, 200, { setup_required: false, user: authed(req) ? S.admin.user : null, version: '1.3.0', hostname: S.hostname, secure: false, demo: true });
   if (p === '/api/auth/login' && m === 'POST') {
     if (body.username !== S.admin.user || body.password !== S.admin.pass) { await delay(800); return bad(res, 'auth.bad_login', 'Sai tên đăng nhập hoặc mật khẩu', {}, 401); }
     const tok = randomBytes(16).toString('hex');
@@ -221,12 +221,12 @@ async function handleApi(req, res, url) {
   }
   if (p === '/api/system/power') return ok(res);
   if (p === '/api/system/backup') {
-    const b = { format: 'coloanas-backup-1', version: '1.2.0', created: now(), hostname: S.hostname, secrets: q.get('secrets') === '1', files: { 'shares.toml': '# demo' } };
+    const b = { format: 'coloanas-backup-1', version: '1.3.0', created: now(), hostname: S.hostname, secrets: q.get('secrets') === '1', files: { 'shares.toml': '# demo' } };
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="coloanas-backup-${S.hostname}.json"` });
     return res.end(JSON.stringify(b, null, 2));
   }
   if (p === '/api/system/restore') return body.format === 'coloanas-backup-1' ? ok(res) : bad(res, 'backup.bad_format', 'Không phải file sao lưu ColoaNAS');
-  if (p === '/api/system/update' && m === 'GET') return send(res, 200, { supported: true, version: '1.2.0', board: 'rpi3b', ...S.update, online: S.online, job: S.job, ...S.autoUpdate, tz_offset: 7, clock_ok: true });
+  if (p === '/api/system/update' && m === 'GET') return send(res, 200, { supported: true, version: '1.3.0', board: 'rpi3b', ...S.update, online: S.online, job: S.job, ...S.autoUpdate, tz_offset: 7, clock_ok: true });
   if (p === '/api/system/update/check') { await delay(800); S.online.checked_at = now(); return send(res, 200, S.online); }
   if (p === '/api/system/update/install') return bad(res, 'update.latest', 'Đang chạy bản mới nhất');
   if (p === '/api/system/update/settings') { S.autoUpdate = { auto_update: body.auto_update, update_hour: Number(body.update_hour) }; return ok(res); }

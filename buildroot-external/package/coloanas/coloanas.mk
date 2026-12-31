@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-COLOANAS_VERSION = 1.2.0
+COLOANAS_VERSION = 1.3.0
 COLOANAS_SITE = $(BR2_EXTERNAL_COLOANAS_PATH)/package/coloanas/files
 COLOANAS_SITE_METHOD = local
 COLOANAS_LICENSE = AGPL-3.0-only
