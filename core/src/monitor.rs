@@ -36,7 +36,7 @@ pub struct Snapshot {
     pub uptime_secs: u64,
     pub net_rx_bps: u64,
     pub net_tx_bps: u64,
-    /// Resident memory of hehenasd itself.
+    /// Resident memory of coloanasd itself.
     pub daemon_rss: u64,
     pub timestamp: u64,
     /// Per-core CPU usage (%).

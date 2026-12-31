@@ -8,7 +8,7 @@
 //! `rootfs.ext4.gz`, each checked against the SHA-256 in the manifest. It is
 //! written to the *inactive* slot, then `slot.txt` is switched and
 //! `hehenas-try` records the attempt. Init (S00slot) counts boots; if the new
-//! system does not confirm itself (hehenasd healthy for 90 s) within two
+//! system does not confirm itself (coloanasd healthy for 90 s) within two
 //! boots, it switches back to the old slot automatically.
 //!
 //! Every bundle must carry `manifest.sig` (second entry): an ed25519
@@ -16,7 +16,7 @@
 //! refuses unsigned or badly signed bundles, so neither a compromised web
 //! process nor a compromised download source can install a system image.
 //!
-//! Over-the-air: hehenasd checks the latest GitHub release of `update_repo`,
+//! Over-the-air: coloanasd checks the latest GitHub release of `update_repo`,
 //! downloads the bundle for its board and hands it to the same code path.
 
 use std::{
@@ -338,8 +338,13 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(15))
         .timeout_read(std::time::Duration::from_secs(60))
-        .user_agent(concat!("hehenasd/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("coloanasd/", env!("CARGO_PKG_VERSION")))
         .build()
+}
+
+fn releases_url(repo: &str) -> String {
+    let by_id = !repo.is_empty() && repo.bytes().all(|b| b.is_ascii_digit());
+    format!("https://api.github.com/{}/{repo}/releases/latest", if by_id { "repositories" } else { "repos" })
 }
 
 /// Ask GitHub for the latest release and pick this board's bundle.
@@ -349,7 +354,7 @@ pub fn check(cfg: &Config) -> Online {
         o.error = Some("Đồng hồ hệ thống chưa đúng (đang chờ đồng bộ NTP)".into());
         return o;
     }
-    let url = format!("https://api.github.com/repos/{}/releases/latest", cfg.update_repo);
+    let url = releases_url(&cfg.update_repo);
     let res = agent().get(&url).set("Accept", "application/vnd.github+json").call();
     let v: serde_json::Value = match res.map_err(|e| e.to_string()).and_then(|r| {
         serde_json::from_reader(r.into_reader().take(4 << 20)).map_err(|e| e.to_string())
@@ -362,6 +367,7 @@ pub fn check(cfg: &Config) -> Online {
     };
     let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
     o.notes_url = v.get("html_url").and_then(|x| x.as_str()).map(String::from);
+    // Bundles keep the pre-v1.2 name: devices still on v1.1 look for it.
     let prefix = format!("hehenas-{}-update-", cfg.board);
     let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|a| {
         a.iter().find(|x| {
@@ -414,7 +420,7 @@ fn switch_slot(cfg: &Config, slot: &str) -> Result<(), String> {
     util::write_atomic(&slot_file(cfg), content.as_bytes(), 0o644)
 }
 
-/// Mark the running slot as good (called once hehenasd has been healthy).
+/// Mark the running slot as good (called once coloanasd has been healthy).
 pub fn h_confirm(cfg: &Config) -> Result<String, String> {
     let Some(cur) = current_slot() else { return Ok(String::new()) };
     let trying = fs::read_to_string(try_file(cfg)).unwrap_or_default();
@@ -436,7 +442,7 @@ pub fn h_rollback(cfg: &Config) -> Result<String, String> {
     Ok(other(&cur).into())
 }
 
-/// Write a bundle (used by tests and by scripts/make-update via `hehenasd make-update`).
+/// Write a bundle (used by tests and by scripts/make-update via `coloanasd make-update`).
 pub fn write_bundle(out: &Path, version: &str, board: &str, kernel: &Path, rootfs_gz: &Path) -> Result<(), String> {
     fn sha(p: &Path) -> Result<String, String> {
         let mut h = Sha256::new();
@@ -487,12 +493,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn release_url_by_name_or_id() {
+        assert_eq!(releases_url("a/b"), "https://api.github.com/repos/a/b/releases/latest");
+        assert_eq!(releases_url("42"), "https://api.github.com/repositories/42/releases/latest");
+    }
+
+    #[test]
     fn builtin_key_verifies_release_signature() {
         // Made with: openssl pkeyutl -sign -inkey hehenas-signing-key.pem -rawin
         let sig = unhex("c1a6b156669106985456b983c35da3cafe33ca881aa3bbb09c2f6ec201a971c81b86af31e4cadb7df1077d7426e07b360fd62ceffebfe9c0e41f955da35d6b09").unwrap();
         let cfg = Config::default();
         assert!(verify_manifest(&cfg, b"rustnas-signing-selftest", &sig).is_ok());
-        assert!(verify_manifest(&cfg, b"hehenas-signing-selftesT", &sig).is_err());
+        assert!(verify_manifest(&cfg, b"coloanas-signing-selftesT", &sig).is_err());
         let mut bad = sig.clone();
         bad[0] ^= 1;
         assert!(verify_manifest(&cfg, b"rustnas-signing-selftest", &bad).is_err());
@@ -508,7 +520,7 @@ mod tests {
 
     #[test]
     fn tar_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("hehenas-upd-{}", util::random_hex(4)));
+        let dir = std::env::temp_dir().join(format!("coloanas-upd-{}", util::random_hex(4)));
         fs::create_dir_all(&dir).unwrap();
         let k = dir.join("Image");
         let r = dir.join("rootfs.ext4.gz");

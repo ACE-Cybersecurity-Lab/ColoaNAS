@@ -75,7 +75,7 @@ pub fn resolve(cfg: &Config, p: &str) -> Result<(PathBuf, PathBuf), String> {
         let s = c.as_os_str();
         s == TRASH_DIR || s == UPDATE_DIR
     }) {
-        return Err("Thư mục hệ thống của HeheNAS".into());
+        return Err("Thư mục hệ thống của ColoaNAS".into());
     }
     Ok((real, mount))
 }
@@ -175,7 +175,7 @@ pub fn upload_target(cfg: &Config, dir: &str, name: &str, overwrite: bool) -> Re
     if target.symlink_metadata().is_ok_and(|m| m.is_dir() || m.file_type().is_symlink()) {
         return Err("Không ghi đè được thư mục/symlink".into());
     }
-    let part = real.join(format!(".{name}.hehenas-part"));
+    let part = real.join(format!(".{name}.coloanas-part"));
     Ok((target, part))
 }
 

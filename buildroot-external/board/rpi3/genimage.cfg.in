@@ -1,4 +1,4 @@
-# HeheNAS SD card layout (A/B)
+# ColoaNAS SD card layout (A/B)
 #   p1  boot     FAT32   firmware, Image-a/b, cmdline-a/b.txt, slot.txt
 #   p2  rootfs-a ext4    read-only system, slot A
 #   p3  rootfs-b ext4    read-only system, slot B (updates go to the idle slot)
@@ -13,7 +13,7 @@ image boot.vfat {
 	size = 128M
 }
 
-image hehenas-rpi3b-aarch64.img {
+image coloanas-rpi3b-aarch64.img {
 	hdimage {
 	}
 

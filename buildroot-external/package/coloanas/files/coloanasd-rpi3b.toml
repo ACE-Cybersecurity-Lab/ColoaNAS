@@ -1,4 +1,4 @@
-# HeheNAS daemon configuration — Raspberry Pi 3B image (read-only rootfs, A/B)
+# ColoaNAS daemon configuration — Raspberry Pi 3B image (read-only rootfs, A/B)
 listen = "0.0.0.0:8080"          # HTTP (redirects to HTTPS when enabled)
 https_listen = "0.0.0.0:8443"
 state_dir = "/var/lib/hehenas"   # persistent partition (mmcblk0p4)

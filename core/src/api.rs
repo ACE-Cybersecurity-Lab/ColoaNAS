@@ -1,6 +1,6 @@
 //! REST API. Everything except /api/auth/{status,setup,login,logout} and
 //! /api/network/confirm (token-protected) requires an admin session.
-//! Mutating requests must also carry `X-HeheNAS: 1` (see web::csrf_guard).
+//! Mutating requests must also carry `X-ColoaNAS: 1` (see web::csrf_guard).
 
 use std::time::Duration;
 
@@ -279,7 +279,7 @@ struct BackupQuery {
 async fn sys_backup(_: AuthUser, State(st): State<Shared>, Query(q): Query<BackupQuery>) -> Result<Response, ApiError> {
     let secrets = q.secrets == Some(1);
     let b = blocking(move || backup::create(&st.cfg, secrets)).await?;
-    let name = format!("hehenas-backup-{}-{}.json", b.hostname, b.created);
+    let name = format!("coloanas-backup-{}-{}.json", b.hostname, b.created);
     let body = serde_json::to_vec_pretty(&b).map_err(|e| ApiError::internal(e.to_string()))?;
     Ok((
         [

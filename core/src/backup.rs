@@ -15,7 +15,9 @@ use crate::{
     util,
 };
 
-const FORMAT: &str = "hehenas-backup-1";
+const FORMAT: &str = "coloanas-backup-1";
+/// Same format, written before the v1.2 rename.
+const FORMAT_OLD: &str = "hehenas-backup-1";
 const PLAIN: &[&str] = &["shares.toml", "mounts.toml", "network.toml", "firewall.toml", "settings.toml"];
 const SECRET: &[&str] = &["auth.toml"];
 
@@ -54,8 +56,8 @@ pub fn create(cfg: &Config, secrets: bool) -> Result<Backup, String> {
 /// Validate everything first, then write. The caller restarts the daemon so
 /// every subsystem re-reads its state.
 pub fn restore(cfg: &Config, b: &Backup) -> Result<(), String> {
-    if b.format != FORMAT {
-        return Err("Không phải file sao lưu HeheNAS".into());
+    if b.format != FORMAT && b.format != FORMAT_OLD {
+        return Err("Không phải file sao lưu ColoaNAS".into());
     }
     for (name, content) in &b.files {
         if !PLAIN.contains(&name.as_str()) && !SECRET.contains(&name.as_str()) {
@@ -78,7 +80,7 @@ pub fn restore(cfg: &Config, b: &Backup) -> Result<(), String> {
     if netcfg::validate_hostname(&b.hostname).is_ok() {
         let _ = privileged::call(cfg, Op::SetHostname { name: b.hostname.clone() });
     }
-    // hehenasd applies network.toml at its next start (it restarts right
+    // coloanasd applies network.toml at its next start (it restarts right
     // after a restore) when this marker exists.
     let _ = std::fs::write(cfg.state_dir.join(".apply-network"), b"1");
     crate::info!("configuration restored from backup of {} ({})", b.hostname, b.version);

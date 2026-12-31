@@ -1,7 +1,7 @@
 #!/bin/sh
 #
 # A/B update watchdog (Raspberry Pi image).
-# After an update, /boot/hehenas-try holds "<slot> <boots>". hehenasd removes
+# After an update, /boot/hehenas-try holds "<slot> <boots>". coloanasd removes
 # it once the new system has been healthy for 90 s. If the new slot boots
 # twice without confirming, switch back to the previous slot and reboot.
 #

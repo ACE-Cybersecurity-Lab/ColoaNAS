@@ -6,7 +6,7 @@ set -euo pipefail
 
 BOARD_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_DIR="$(cd "$BOARD_DIR/../../.." && pwd)"
-GENIMAGE_CFG="${BUILD_DIR}/genimage-hehenas.cfg"
+GENIMAGE_CFG="${BUILD_DIR}/genimage-coloanas.cfg"
 FW="${BINARIES_DIR}/rpi-firmware"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO_DIR/core/Cargo.toml" | head -n1)
 
@@ -34,11 +34,11 @@ cp "${BINARIES_DIR}/Image.gz" "${BINARIES_DIR}/Image-b"
 SEED="${BUILD_DIR}/persist-seed"
 rm -rf "$SEED"
 mkdir -p "$SEED/etc" "$SEED/ksmbd"
-cp -a "${TARGET_DIR}/usr/share/hehenas/etc-default/." "$SEED/etc/"
+cp -a "${TARGET_DIR}/usr/share/coloanas/etc-default/." "$SEED/etc/"
 PERSIST="${BINARIES_DIR}/persist.ext4"
 rm -f "$PERSIST"
 truncate -s 128M "$PERSIST"
-"${HOST_DIR}/sbin/mkfs.ext4" -q -F -L hehenas-data -d "$SEED" "$PERSIST"
+"${HOST_DIR}/sbin/mkfs.ext4" -q -F -L coloanas-data -d "$SEED" "$PERSIST"
 
 # --- FAT boot partition contents
 FILES=()
@@ -65,5 +65,5 @@ cat > "$UPD/manifest.json" <<EOF
 }
 EOF
 tar --format=ustar -C "$UPD" -cf "${BINARIES_DIR}/hehenas-rpi3b-update-${VERSION}.tar" manifest.json Image rootfs.ext4.gz
-echo "post-image: ${BINARIES_DIR}/hehenas-rpi3b-aarch64.img"
+echo "post-image: ${BINARIES_DIR}/coloanas-rpi3b-aarch64.img"
 echo "post-image: ${BINARIES_DIR}/hehenas-rpi3b-update-${VERSION}.tar"

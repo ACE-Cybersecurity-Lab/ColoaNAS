@@ -27,7 +27,7 @@ pub struct NetInfo {
 }
 
 pub fn hostname() -> String {
-    read_trim("/proc/sys/kernel/hostname").unwrap_or_else(|| "hehenas".into())
+    read_trim("/proc/sys/kernel/hostname").unwrap_or_else(|| "coloanas".into())
 }
 
 pub fn info() -> NetInfo {

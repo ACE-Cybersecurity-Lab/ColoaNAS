@@ -1,4 +1,4 @@
-//! Daemon configuration (/etc/hehenas/hehenasd.toml). Read-only at runtime;
+//! Daemon configuration (/etc/coloanas/coloanasd.toml). Read-only at runtime;
 //! settings changed from the web UI live in `state_dir` (see settings.rs).
 
 use std::path::{Path, PathBuf};
@@ -44,7 +44,8 @@ pub struct Config {
     pub boot_dir: PathBuf,
     pub slot_a_dev: String,
     pub slot_b_dev: String,
-    /// GitHub "owner/repo" whose latest release is checked for updates.
+    /// GitHub "owner/repo", or a numeric repository id (survives renames and
+    /// transfers), whose latest release is checked for updates.
     pub update_repo: String,
     /// Hex ed25519 public key for update bundles ("" = the built-in key).
     pub update_pubkey: String,
@@ -76,10 +77,10 @@ impl Default for Config {
             system_disk: String::new(),
             board: "rpi3b".into(),
             privsep: true,
-            helper_socket: "/run/hehenas/helper.sock".into(),
+            helper_socket: "/run/coloanas/helper.sock".into(),
             smb_conf: "/var/lib/hehenas/ksmbd/ksmbd.conf".into(),
             smb_service: "/etc/init.d/S60ksmbd".into(),
-            nfs_service: "/usr/libexec/hehenas/nfs-service".into(),
+            nfs_service: "/usr/libexec/coloanas/nfs-service".into(),
             exports_file: etc.join("exports"),
             hostname_file: etc.join("hostname"),
             hosts_file: etc.join("hosts"),
@@ -90,7 +91,8 @@ impl Default for Config {
             boot_dir: "/boot".into(),
             slot_a_dev: "mmcblk0p2".into(),
             slot_b_dev: "mmcblk0p3".into(),
-            update_repo: "reikageisme/HeheNasOs".into(),
+            // ACE-Cybersecurity-Lab/ColoaNAS
+            update_repo: "1471600443".into(),
             update_pubkey: String::new(),
             allow_unsigned_updates: false,
             share_user: "nas".into(),

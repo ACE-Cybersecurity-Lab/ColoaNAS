@@ -1,5 +1,5 @@
 'use strict';
-/* HeheNAS OS dashboard — vanilla JS, no build step. Text is always inserted as text, never as HTML. */
+/* ColoaNAS dashboard — vanilla JS, no build step. Text is always inserted as text, never as HTML. */
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const view = $('#view');
@@ -9,7 +9,7 @@ let seq = 0;
 let status = {};
 
 // ---- theme ----------------------------------------------------------------
-function storedTheme() { try { return localStorage.getItem('hehenas-theme'); } catch { return null; } }
+function storedTheme() { try { return localStorage.getItem('coloanas-theme'); } catch { return null; } }
 function applyTheme(t) {
   const theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   document.documentElement.dataset.theme = theme;
@@ -112,7 +112,7 @@ function toast(msg, kind = 'ok') {
 
 async function api(path, { method = 'GET', body, raw } = {}) {
   const opt = { method, headers: {}, credentials: 'same-origin' };
-  if (method !== 'GET') opt.headers['X-HeheNAS'] = '1';
+  if (method !== 'GET') opt.headers['X-ColoaNAS'] = '1';
   if (raw !== undefined) opt.body = raw;
   else if (body !== undefined) {
     opt.headers['Content-Type'] = 'application/json';
@@ -133,7 +133,7 @@ function uploadFile(url, file, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('PUT', url);
-    x.setRequestHeader('X-HeheNAS', '1');
+    x.setRequestHeader('X-ColoaNAS', '1');
     x.setRequestHeader('Content-Type', 'application/octet-stream');
     x.upload.onprogress = (e) => e.lengthComputable && onProgress && onProgress(e.loaded / e.total);
     x.onload = () => {
@@ -277,7 +277,7 @@ function buildShell() {
   paintTheme();
   themeBtn.onclick = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('hehenas-theme', next); } catch { /* private mode */ }
+    try { localStorage.setItem('coloanas-theme', next); } catch { /* private mode */ }
     applyTheme(next);
     paintTheme();
   };
@@ -330,7 +330,7 @@ function showAuth(setup) {
   box.hidden = false;
   const err = h('p', { class: 'form-err', role: 'alert' });
   const form = h('form', { class: 'auth-card' },
-    h('div', { class: 'logo' }, h('img', { src: '/favicon.svg', alt: '', width: 34, height: 34 }), h('span', {}, 'HeheNAS'), h('span', { class: 'brand-os' }, 'OS')),
+    h('div', { class: 'logo' }, h('img', { src: '/favicon.svg', alt: '', width: 34, height: 34 }), h('span', {}, 'ColoaNAS'), h('span', { class: 'brand-os' }, 'OS')),
     h('h1', {}, setup ? 'Chào mừng!' : 'Đăng nhập'),
     h('p', { class: 'muted' }, setup ? 'Tạo tài khoản quản trị để bắt đầu. Người đầu tiên mở trang này sẽ thành quản trị viên.' : `Đăng nhập vào ${status.hostname || 'NAS'}`),
     !status.secure && !status.demo && h('div', { class: 'alert warn' }, icon('alert'), 'Kết nối chưa mã hóa. Hãy dùng https://… nếu có thể.'),
@@ -339,7 +339,7 @@ function showAuth(setup) {
     setup && field('Nhập lại mật khẩu', h('input', { name: 'password2', type: 'password', required: true, autocomplete: 'new-password' })),
     err,
     h('button', { class: 'btn primary block', type: 'submit' }, setup ? 'Tạo tài khoản' : 'Đăng nhập'),
-    status.demo && h('p', { class: 'muted center' }, 'Bản xem thử: admin / hehenas123'));
+    status.demo && h('p', { class: 'muted center' }, 'Bản xem thử: admin / coloanas123'));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(form);
@@ -415,7 +415,7 @@ function volumeList(disks) {
 async function pageOverview({ show, every }) {
   const [o, hist, d, al, svcs, logs, upd, net] = await Promise.all([
     api('/api/system/overview'), api('/api/system/history'), api('/api/storage/disks'), api('/api/alerts'),
-    api('/api/system/services'), api('/api/system/logs?source=hehenasd').catch(() => ({ lines: [] })),
+    api('/api/system/services'), api('/api/system/logs?source=coloanasd').catch(() => ({ lines: [] })),
     api('/api/system/update').catch(() => ({})), api('/api/network').catch(() => ({ info: { interfaces: [] } })),
   ]);
   const level = al.some((a) => a.level === 'crit') ? 'crit' : al.some((a) => a.level === 'warn') ? 'warn' : 'ok';
@@ -432,7 +432,7 @@ async function pageOverview({ show, every }) {
       h('div', {}, h('small', {}, 'Tên máy'), h('strong', {}, o.hostname)),
       h('div', {}, h('small', {}, 'Địa chỉ IP'), h('strong', {}, ip ? ip.split('/')[0] : '—')),
       h('div', {}, h('small', {}, 'Thời gian chạy'), h('strong', {}, fmtUptime(o.uptime_secs))),
-      h('div', {}, h('small', {}, 'Phiên bản'), h('strong', {}, `HeheNAS ${o.version}`))));
+      h('div', {}, h('small', {}, 'Phiên bản'), h('strong', {}, `ColoaNAS ${o.version}`))));
 
   const stats = h('div', { class: 'grid cols-4' });
   const cpuChart = h('div'), netChart = h('div');
@@ -478,7 +478,7 @@ async function pageOverview({ show, every }) {
       h('div', { class: 'w-6' }, panel('Thông tin hệ thống', kvList([
         ['Phần cứng', o.model || '—'], ['Kernel', o.kernel], ['Bộ nhớ đệm', fmtBytes(o.mem_cached)],
         ['Swap (zram)', o.swap_total ? `${fmtBytes(o.swap_total - o.swap_free)} / ${fmtBytes(o.swap_total)}` : 'tắt'],
-        ['RAM của hehenasd', fmtBytes(o.daemon_rss)],
+        ['RAM của coloanasd', fmtBytes(o.daemon_rss)],
       ]), null, 'info')),
       h('div', { class: 'w-6' }, panel('Hoạt động gần đây', h('pre', { class: 'log-mini' }, logText), h('a', { class: 'btn small', href: '#/logs' }, 'Xem nhật ký'), 'logs'))),
   );
@@ -1005,7 +1005,7 @@ async function pageSecurity({ show }) {
         h('li', {}, 'Bản cập nhật phải có chữ ký số ed25519 hợp lệ, nếu không sẽ bị từ chối.'),
         h('li', {}, 'Rootfs chỉ-đọc, không SSH/telnet, console không cho đăng nhập.'),
         h('li', {}, 'Chống CSRF (header riêng + cookie SameSite=Strict), CSP chặt, chặn đường dẫn ra ngoài ổ dữ liệu.'),
-        h('li', {}, 'Quên mật khẩu: tạo file rỗng ', h('code', {}, 'hehenas-reset-admin.txt'), ' trên phân vùng boot của thẻ nhớ.')), null, 'info')),
+        h('li', {}, 'Quên mật khẩu: tạo file rỗng ', h('code', {}, 'coloanas-reset-admin.txt'), ' trên phân vùng boot của thẻ nhớ.')), null, 'info')),
   );
 }
 
@@ -1124,8 +1124,8 @@ async function pageBackup({ show }) {
         h('div', { class: 'muted pad' }, 'Khôi phục khẩn cấp khi không vào được web'),
         h('ul', { class: 'help' },
           h('li', {}, 'Tắt NAS, cắm thẻ nhớ vào máy tính, mở phân vùng "boot".'),
-          h('li', {}, h('code', {}, 'hehenas-reset-admin.txt'), ': đặt lại tài khoản admin.'),
-          h('li', {}, h('code', {}, 'hehenas-factory-reset.txt'), ': xóa toàn bộ cấu hình (dữ liệu trên ổ USB không bị ảnh hưởng).'))), null, 'refresh')),
+          h('li', {}, h('code', {}, 'coloanas-reset-admin.txt'), ': đặt lại tài khoản admin.'),
+          h('li', {}, h('code', {}, 'coloanas-factory-reset.txt'), ': xóa toàn bộ cấu hình (dữ liệu trên ổ USB không bị ảnh hưởng).'))), null, 'refresh')),
   );
 }
 
@@ -1162,7 +1162,7 @@ async function pageServices({ show }) {
 async function pageLogs({ show, every }) {
   const logs = await api('/api/system/logs');
   const pre = h('pre', { class: 'logs' }, logs.lines.join('\n') || '(trống)');
-  const src = select('source', [['all', 'Tất cả'], ['hehenasd', 'HeheNAS'], ['smb', 'SMB'], ['nfs', 'NFS'], ['network', 'Mạng'], ['kernel', 'Kernel']], 'all');
+  const src = select('source', [['all', 'Tất cả'], ['coloanasd', 'ColoaNAS'], ['smb', 'SMB'], ['nfs', 'NFS'], ['network', 'Mạng'], ['kernel', 'Kernel']], 'all');
   const q = h('input', { name: 'q', placeholder: 'Tìm…', 'aria-label': 'Tìm trong nhật ký' });
   const auto = h('input', { type: 'checkbox', checked: true });
   const refresh = async () => {
@@ -1190,14 +1190,14 @@ async function boot() {
     if (m) return pageConfirm(m[1]);
     $('#node-name').textContent = status.hostname;
     $('#version').textContent = `v${status.version}`;
-    document.title = `${status.hostname} · HeheNAS`;
+    document.title = `${status.hostname} · ColoaNAS`;
     if (status.setup_required) showAuth(true);
     else if (!status.user) showAuth(false);
     else showApp(status.user);
   } catch (e) {
     const box = $('#auth');
     box.hidden = false;
-    box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, 'Không kết nối được HeheNAS'), h('p', { class: 'muted' }, e.message)));
+    box.replaceChildren(h('div', { class: 'auth-card' }, h('h1', {}, 'Không kết nối được ColoaNAS'), h('p', { class: 'muted' }, e.message)));
   }
 }
 buildShell();

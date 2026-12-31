@@ -1,145 +1,118 @@
-# HeheNAS OS
+# ColoaNAS
 
-Hệ điều hành NAS siêu nhẹ, phần quản lý viết bằng **Rust**, tối ưu cho **Raspberry Pi 3B (1 GB RAM)**, có thêm bản **ISO x86_64** cho PC. Bạn flash thẻ nhớ, cắm dây mạng, bật nguồn, rồi mở `https://<IP>:8443` (hoặc `http://<IP>:8080`, sẽ tự chuyển sang HTTPS) để quản lý ổ đĩa, file, chia sẻ SMB/NFS, mạng, firewall, cập nhật và sao lưu.
+**English** · [Tiếng Việt](README.vi.md)
 
-> **Xem giao diện ngay trên Windows/macOS/Linux**, không cần Rust hay Pi:
-> ```powershell
-> node dev/mock-server.mjs
-> ```
-> Rồi mở http://localhost:8080 và đăng nhập bằng `admin` / `hehenas123`. Đây là bản giả lập: giao diện thật, API mô phỏng với dữ liệu mẫu, không đụng tới ổ đĩa nào.
+**A security-first NAS operating system for the Raspberry Pi 3, managed from a Rust web UI.** Flash the card, plug in a network cable and a USB disk, then open `https://<IP>:8443`. It is a complete OS image, not a set of packages for Raspberry Pi OS, and it is designed to run in 1 GB of RAM.
 
-## Tính năng
+![ColoaNAS dashboard](docs/overview.png)
 
-| Nhóm | Có gì |
+<details>
+<summary>More screenshots</summary>
+
+| Storage | Security |
 |---|---|
-| Giám sát | CPU, RAM, nhiệt độ, mạng (biểu đồ 10 phút), RAM từng dịch vụ, **cảnh báo** (ổ đầy, SMART lỗi, quá nhiệt, HTTPS/firewall tắt…) |
-| Ổ đĩa | Liệt kê ổ USB/SATA/NVMe; mount/tháo; format ext4; **khởi tạo ổ mới** (GPT + ext4); **SMART**; tự kiểm tra lỗi (e2fsck) và tự mount lại sau khi khởi động; "Sửa quyền" cho ổ mang từ máy khác sang |
-| Tệp | Trình quản lý file trên web: duyệt, tải lên (có tiến độ), tải xuống, tạo thư mục, đổi tên, xóa vào **thùng rác** (giữ 30 ngày, khôi phục được) |
-| Chia sẻ | SMB qua **ksmbd** (SMB3 chạy trong kernel), **quyền đọc/ghi theo từng người dùng**, khách; **NFS** theo dải mạng |
-| Mạng | DHCP hoặc **IP tĩnh**; **firewall nftables**. Thay đổi nào có nguy cơ làm mất kết nối sẽ **tự hoàn tác sau 2 phút** nếu không được xác nhận |
-| Hệ thống | Dịch vụ, nhật ký lọc theo nguồn, đổi mật khẩu, tắt/khởi động lại, **HTTPS** (chứng chỉ tự ký, hiện vân tay để so), **sao lưu/khôi phục** cấu hình |
-| Cập nhật | **A/B**: ghi bản mới vào slot dự phòng, kiểm tra SHA-256; nếu bản mới không chạy ổn định thì **tự quay về bản cũ** |
-| Khôi phục | Quên mật khẩu: tạo file `hehenas-reset-admin.txt` (đặt lại admin) hoặc `hehenas-factory-reset.txt` (xóa toàn bộ cấu hình) trên phân vùng FAT của thẻ nhớ |
+| ![Storage page](docs/storage.png) | ![Security page](docs/security.png) |
 
-## Bảo mật
+![Dark theme](docs/overview-dark.png)
 
-- **Tách quyền**: khởi động bằng root, hehenasd tự tách làm hai tiến trình. Một **helper root** rất nhỏ chỉ nhận một danh sách thao tác cố định (mount, mkfs, ghi cấu hình SMB…). Helper tự kiểm tra lại mọi tham số và tự sinh mọi file cấu hình từ dữ liệu có cấu trúc. **Tiến trình web chạy bằng user `nas`** không có quyền root. Hai bên nói chuyện qua Unix socket mode 0600 và có kiểm tra UID của bên gọi.
-- Không bao giờ gọi shell, mọi lệnh đều chạy với tham số đã kiểm tra. Đường dẫn bị khóa trong ổ dữ liệu: chặn `..`, chặn symlink trỏ ra ngoài. Thẻ hệ thống luôn bị chặn thao tác.
-- Mật khẩu admin băm bằng **argon2id**. Sau 5 lần đăng nhập sai, IP đó bị **khóa 5 phút**. Session dùng cookie `HttpOnly; SameSite=Strict; Secure`.
-- **CSRF**: mọi request thay đổi dữ liệu phải có header `X-HeheNAS: 1`.
-- Có các header CSP chặt, `X-Frame-Options: DENY`, `nosniff`, HSTS (khi chạy HTTPS), `no-store` cho API.
-- Mount ổ dữ liệu với `nodev,nosuid` (và `noexec` cho FAT/NTFS). SMB: tối thiểu SMB2.1, `restrict anonymous`, ẩn thư mục rác. NFS: `all_squash`, chỉ cho phép theo dải mạng.
-- Rootfs **chỉ-đọc**, trạng thái nằm trên phân vùng riêng.
-- **Firewall bật sẵn**: chỉ các dải mạng nội bộ (192.168.x.x, 10.x.x.x, 172.16–31.x.x) mới vào được NAS.
-- **Không có tài khoản đăng nhập console** (root bị khóa), không SSH, không telnet. Màn hình chỉ hiện địa chỉ web. Muốn có root console để debug thì build với `HEHENAS_ROOT_CONSOLE=1`.
-- sysctl cứng hóa: `kptr_restrict`, `dmesg_restrict`, `protected_*`, chặn ICMP redirect và source route, `rp_filter`, SYN cookies, tắt IP forwarding.
+</details>
 
-## Kiến trúc
+> [!NOTE]
+> ColoaNAS is young. It boots and runs on a real Raspberry Pi 3B, but keep a second copy of anything important. The x86_64 ISO is built by CI and has not been tested on real PCs yet. The web UI is currently in Vietnamese.
+
+**[Download the latest release](../../releases/latest)** · [Report a vulnerability](SECURITY.md)
+
+## Why "Coloa"?
+
+[Cổ Loa](https://en.wikipedia.org/wiki/C%E1%BB%95_Loa_Citadel) is an ancient Vietnamese citadel whose surviving remains form three nested walls. ColoaNAS is built the same way:
 
 ```
-Trình duyệt ──HTTPS :8443──► hehenasd (user nas): REST API + giao diện nhúng
-                                   │ Unix socket, thao tác cố định
-                                   ▼
-                             helper (root): mount · mkfs · sfdisk · ksmbd · nft · ifup · cập nhật A/B
-Linux (Buildroot, BusyBox init, musl) · ksmbd · nfsd · nftables · ext4 · zram
+ network ──► 1. firewall         nftables, on by default, private address ranges only
+             2. web process      Rust, runs as an unprivileged user, never as root
+             3. root helper      tiny, accepts a fixed list of validated operations
+                      └──► your disks
 ```
 
-| Phân vùng thẻ nhớ (Pi) | Nội dung |
+A bug in the web server alone does not hand over root.
+
+## Features
+
+| Area | What you get |
 |---|---|
-| p1 `boot` FAT32 | firmware, `Image-a/b`, `cmdline-a/b.txt`, `slot.txt`, file khôi phục |
-| p2 `rootfs-a` ext4 (chỉ-đọc) | hệ thống, slot A |
-| p3 `rootfs-b` ext4 (chỉ-đọc) | hệ thống, slot B (bản cập nhật được ghi vào slot đang không dùng) |
-| p4 `persist` ext4 | `/var/lib/hehenas`: tài khoản, chia sẻ, mạng, chứng chỉ TLS… |
+| **Storage** | USB/SATA/NVMe disks, one-click initialise (GPT + ext4), mount, SMART health, automatic file system checks |
+| **Files** | Web file manager with upload, download, rename and a 30-day trash |
+| **Sharing** | SMB through the in-kernel `ksmbd` server with per-user read/write rights; NFS limited to chosen networks |
+| **Network** | DHCP or static IP, nftables firewall. Risky changes undo themselves after 2 minutes unless you confirm them |
+| **Updates** | Over the air from GitHub Releases, ed25519-signed, written to a spare A/B slot, rolled back if the new version is unhealthy |
+| **Monitoring** | CPU, RAM, temperature, network and disk charts; alerts for full disks, SMART errors, heat and undervoltage |
+| **Recovery** | Settings backup and restore; forgotten passwords are reset with a file on the SD card |
 
-Ngân sách RAM ước tính khi rảnh khoảng 50–90 MB: kernel + BusyBox, hehenasd (~6–10 MB cho cả hai tiến trình), ksmbd. Trên Pi, `gpu_mem=16` trả lại khoảng 60 MB RAM, và có 384 MB swap nén bằng zram.
+## Security
 
-## Cấu trúc mã nguồn
+- **Privilege separation.** The root helper listens on a mode-0600 Unix socket, checks the caller's UID and re-validates every argument. No shell is ever invoked.
+- **Read-only root file system.** Settings live on their own partition.
+- **Signed updates.** The public key is built into the OS. The root helper refuses unsigned or altered bundles, even when they come from GitHub.
+- **Hardened login.** argon2id password hashing, a 5-minute lockout after 5 failures, `HttpOnly; SameSite=Strict; Secure` cookies.
+- **HTTPS by default** with a self-signed certificate made on the device, plus a strict CSP, HSTS and a required CSRF header.
+- **Path confinement.** The file manager cannot leave the data disk; `..` and symlinks that point outside are blocked.
+- **No remote shell.** No SSH, no telnet, and the root console login is locked.
 
-```
-core/src/
-  main.rs        khởi động, tách quyền (fork), HTTPS + HTTP redirect, tác vụ nền
-  privileged.rs  helper root: danh sách thao tác + kiểm tra lại
-  api.rs         REST API          web.rs   giao diện, header bảo mật, CSRF
-  auth.rs        argon2id, session, khóa theo IP
-  storage.rs     ổ đĩa, mount, mkfs, khởi tạo GPT, SMART
-  files.rs       trình quản lý file + thùng rác
-  shares.rs      SMB (ksmbd) + NFS, quyền theo user
-  netcfg.rs      IP tĩnh/DHCP, firewall nftables, tên máy (tự hoàn tác)
-  update.rs      cập nhật A/B (tar + SHA-256)
-  backup.rs      sao lưu/khôi phục   tls.rs  chứng chỉ, HTTPS listener
-  alerts.rs  monitor.rs  network.rs  system.rs  config.rs  util.rs
-frontend/        HTML/CSS/JS thuần, nhúng vào binary
-dev/mock-server.mjs   server giả lập để xem giao diện (Node, không phụ thuộc)
-buildroot-external/
-  configs/hehenas_rpi3.fragment     gộp lên raspberrypi3_64_defconfig
-  configs/hehenas_x86_64.fragment   gộp lên pc_x86_64_bios_defconfig
-  board/common/   post-build, overlay (zram, A/B watchdog, sysctl), kernel options
-  board/rpi3/     config.txt, cmdline, genimage A/B, post-image (+ gói cập nhật)
-  package/hehenas/
-scripts/  build-core.sh · build-image.sh · dev-run.sh · ci-annotate.py
-```
+## Install
 
-## Build
+### Raspberry Pi 3B
 
-**Cách khuyến nghị: GitHub Actions.** Mỗi lần push lên `main`, workflow sẽ chạy test, clippy, biên dịch chéo, chạy thử daemon (smoke test), rồi build cả hai image. Kết quả nằm trong tab *Actions*, mục *Artifacts*:
-- `hehenas-rpi3`: `hehenas-rpi3b-aarch64.img.xz` (để flash) và `hehenas-rpi3b-update-<ver>.tar` (để cập nhật qua web)
-- `hehenas-x86_64`: `hehenas-x86_64.iso`
+1. Download `coloanas-rpi3b-aarch64.img.xz` from [Releases](../../releases/latest).
+2. Write it with Raspberry Pi Imager (*Use custom*) or balenaEtcher. **This erases the SD card.**
+3. Connect Ethernet and a 5 V / 2.5 A power supply. Give 2.5" hard disks their own power through a powered USB hub.
+4. The address appears on the HDMI screen and serial console, or look for the new device in your router:
+   ```
+   ==============================================================
+     ColoaNAS  -  coloanas
+   ==============================================================
+     Open a web browser and connect to:
+         https://192.168.1.42:8443/
+   ```
+5. Accept the self-signed certificate and **create the admin account straight away**.
 
-**Build tại máy** (Linux hoặc WSL2, cần khoảng 6 GB RAM và 15 GB ổ đĩa):
+### x86_64 PC (experimental)
+
+Write `coloanas-x86_64.iso` to a USB stick and boot from it. It runs in RAM. To keep settings, create an ext4 partition labelled `coloanas-data` on any disk.
+
+## Try the UI without hardware
+
+Needs only Node.js. Data is simulated and no disk is touched.
+
 ```bash
-sudo apt install build-essential git rsync bc cpio unzip wget file perl python3 patch xz-utils libncurses-dev gcc-aarch64-linux-gnu
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-BOARD=rpi3 bash scripts/build-image.sh       # hoặc BOARD=x86_64
+node dev/mock-server.mjs   # http://localhost:8080, admin / coloanas123
 ```
 
-## Cài đặt
+## Under the hood
 
-**Raspberry Pi 3B**
-1. Flash `hehenas-rpi3b-aarch64.img.xz` bằng Raspberry Pi Imager (chọn *Use custom*) hoặc balenaEtcher. **Việc này xóa sạch thẻ nhớ.**
-2. Cắm dây mạng và ổ USB, rồi cấp nguồn 5V/2.5A. Ổ HDD 2.5" nên cắm qua hub USB có nguồn riêng.
-3. Giống Proxmox, khi boot xong màn hình HDMI (và cổng serial) hiện khung:
-   ```
-     ==============================================================
-       HeheNAS OS  -  hehenas
-     ==============================================================
-       Open a web browser and connect to:
-           https://192.168.1.42:8443/
-   ```
-   Mở địa chỉ đó, bỏ qua cảnh báo chứng chỉ tự ký, rồi **tạo tài khoản admin ngay**. Khung này tự cập nhật nếu IP thay đổi.
-
-**PC x86_64**: ghi `hehenas-x86_64.iso` ra USB bằng balenaEtcher hoặc Rufus (chế độ DD), rồi boot từ USB. Hệ thống chạy trong RAM. Muốn cấu hình được giữ lại sau khi tắt máy, hãy tạo một phân vùng ext4 có nhãn `hehenas-data` trên một ổ bất kỳ.
-
-## Phát triển
-
-- Chỉ chỉnh giao diện: chạy `node dev/mock-server.mjs`, sửa file trong `frontend/` rồi tải lại trình duyệt.
-- Daemon thật trên Linux/WSL ở chế độ dry-run: `bash scripts/dev-run.sh`. Test: `cargo test --manifest-path core/Cargo.toml`.
-
-## Giới hạn đã biết
-
-- ksmbd **không có thùng rác SMB**: file xóa qua Windows hay macOS sẽ mất ngay. Thùng rác chỉ áp dụng cho thao tác xóa trên web.
-- Cơ chế A/B trên Pi 3 tự quay về bản cũ khi hệ mới khởi động lên nhưng không chạy ổn định. Nếu **kernel mới bị panic ngay khi boot**, firmware Pi 3 không tự chuyển slot được. Khi đó bạn sửa `slot.txt` trên phân vùng FAT từ máy tính, đổi `-b` thành `-a`.
-- Gói cập nhật được kiểm tra bằng SHA-256 nhưng **chưa ký số**. Chỉ admin đã đăng nhập mới tải gói lên được.
-- Ethernet trên Pi 3B là 100 Mbit, tối đa khoảng 11 MB/s.
-- Những phần cần kiểm chứng trên phần cứng thật trước khi dùng cho dữ liệu quan trọng: tên một số tùy chọn Buildroot (script build sẽ cảnh báo nếu tùy chọn không được bật), cú pháp `ksmbd.adduser` của bản ksmbd-tools đi kèm, và việc boot ISO x86 trên các dòng mainboard khác nhau.
-
-## Cập nhật tự động (OTA)
-
-Từ v1.1.0, HeheNAS tự kiểm tra bản mới trên [GitHub Releases](https://github.com/reikageisme/HeheNasOs/releases) mỗi 6 giờ. Cài đặt nằm ở **Cập nhật → Chế độ tự động**:
-
-| Chế độ | Hoạt động |
+| Layer | Technology |
 |---|---|
-| Tự động tải, cài và khởi động lại *(mặc định)* | Tải gói, kiểm tra chữ ký, ghi vào slot dự phòng, rồi khởi động lại vào giờ bạn chọn (mặc định 03:00) |
-| Chỉ thông báo | Hiện thông báo khi có bản mới, bạn tự bấm "Cập nhật" |
-| Tắt | Không kiểm tra |
+| Management daemon | Rust, axum, tokio, rustls, argon2, ed25519-dalek; one static musl binary |
+| Web UI | Plain HTML, CSS and JavaScript embedded in the binary; no framework, no build step |
+| OS | Buildroot, BusyBox init, musl, ksmbd, nfs-utils, nftables, smartmontools, zram |
+| Image | A/B root file systems, separate state partition |
 
-An toàn:
-- **Mọi gói phải có chữ ký ed25519 hợp lệ.** Khóa công khai được nhúng sẵn trong OS, và helper root sẽ từ chối gói không ký hoặc ký sai, kể cả khi gói đến từ GitHub.
-- Tải qua HTTPS có kiểm tra chứng chỉ.
-- Đồng hồ được đồng bộ bằng NTP; giờ cũng được lưu lại vì Pi không có pin đồng hồ.
-- Nếu bản mới không chạy ổn định sau 2 lần khởi động, máy tự quay về bản cũ (A/B).
+To build it yourself on Linux or WSL2 (about 6 GB RAM and 15 GB disk):
 
-### Phát hành bản mới (cho người giữ repo)
+```bash
+BOARD=rpi3 bash scripts/build-image.sh       # or BOARD=x86_64
+```
 
-1. Tăng `version` trong `core/Cargo.toml`, push lên `main`, rồi đợi workflow **build** chạy xong.
-2. Push tag tương ứng: `git tag -a v1.2.0 -m v1.2.0 && git push origin v1.2.0`. Workflow **release** sẽ ký gói cập nhật và đăng lên Releases. Các máy đang chạy sẽ tự cập nhật.
-3. Workflow cần secret **`HEHENAS_SIGNING_KEY`** (khóa riêng ed25519 dạng PEM) trong *Settings → Secrets and variables → Actions*. Thiếu secret này thì gói sẽ không có chữ ký và các máy sẽ từ chối cài. **Giữ bản sao khóa ở nơi an toàn**: mất khóa thì các máy chỉ có thể lên bản mới bằng cách flash lại.
+GitHub Actions runs the same script on every push to `main`. The build prerequisites, source layout and release procedure are in the [Vietnamese README](README.vi.md).
+
+## Known limits
+
+- Files deleted over SMB are gone at once; the trash covers the web file manager only.
+- A Pi 3 cannot switch slots by itself if a new *kernel* panics during boot. Put the card in a PC and change `b` to `a` in `slot.txt` on the boot partition.
+- Pi 3B Ethernet is 100 Mbit/s, so transfers top out around 11 MB/s.
+
+## Coming from HeheNAS OS
+
+The project was called HeheNAS OS before v1.2.0. Existing devices update as usual and keep their accounts and settings. A few internal names (`/var/lib/hehenas`, `hehenas.slot`, the update bundle's file name) stay so that old and new A/B slots understand each other.
+
+---
+
+An [ACE Cyber Security Lab](https://github.com/ACE-Cybersecurity-Lab) project. Bug reports and pull requests are welcome.

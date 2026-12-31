@@ -35,11 +35,11 @@ jobs:
 
       - name: Download images
         run: |
-          gh run download "$RUN" -n hehenas-rpi3 -D dist
-          gh run download "$RUN" -n hehenas-x86_64 -D dist
-          gh run download "$RUN" -n hehenasd-binaries -D bin
-          cp "$(find bin -path '*aarch64*' -name hehenasd)" dist/hehenasd-aarch64
-          cp "$(find bin -path '*x86_64*' -name hehenasd)" dist/hehenasd-x86_64
+          gh run download "$RUN" -n coloanas-rpi3 -D dist
+          gh run download "$RUN" -n coloanas-x86_64 -D dist
+          gh run download "$RUN" -n coloanasd-binaries -D bin
+          cp "$(find bin -path '*aarch64*' -name coloanasd)" dist/coloanasd-aarch64
+          cp "$(find bin -path '*x86_64*' -name coloanasd)" dist/coloanasd-x86_64
 
       - name: Sign update bundles (ed25519)
         env:
@@ -77,4 +77,4 @@ jobs:
               -e "s/@RUN@/$RUN/g" \
               -e "s/@SHA@/${BUILD_SHA:0:7}/g" \
               .github/release-notes.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "HeheNAS OS $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ColoaNAS $GITHUB_REF_NAME" --notes-file notes.md

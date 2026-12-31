@@ -1,1 +1,1 @@
-source "$BR2_EXTERNAL_HEHENAS_PATH/package/hehenas/Config.in"
+source "$BR2_EXTERNAL_COLOANAS_PATH/package/coloanas/Config.in"

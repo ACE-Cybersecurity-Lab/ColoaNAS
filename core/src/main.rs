@@ -1,4 +1,4 @@
-//! hehenasd — HeheNAS management daemon.
+//! coloanasd — ColoaNAS management daemon.
 //!
 //! Started as root it forks: the parent stays root as a tiny helper that
 //! performs a fixed set of validated operations (privileged.rs); the child
@@ -52,13 +52,13 @@ pub type Shared = Arc<AppState>;
 
 fn usage() -> ! {
     println!(
-        "Usage:\n  hehenasd [--config PATH]\n  hehenasd make-update --version V --board B --kernel Image --rootfs rootfs.ext4.gz --out bundle.tar"
+        "Usage:\n  coloanasd [--config PATH]\n  coloanasd make-update --version V --board B --kernel Image --rootfs rootfs.ext4.gz --out bundle.tar"
     );
     std::process::exit(0)
 }
 
 fn main() {
-    let mut cfg_path = PathBuf::from("/etc/hehenas/hehenasd.toml");
+    let mut cfg_path = PathBuf::from("/etc/coloanas/coloanasd.toml");
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("make-update") {
         make_update(&args[1..]);
@@ -68,7 +68,7 @@ fn main() {
         match arg.as_str() {
             "-c" | "--config" if !args.is_empty() => cfg_path = args.remove(0).into(),
             "-V" | "--version" => {
-                println!("hehenasd {}", env!("CARGO_PKG_VERSION"));
+                println!("coloanasd {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
             _ => usage(),
@@ -120,7 +120,7 @@ fn main() {
 }
 
 fn die(msg: &str) -> ! {
-    eprintln!("hehenasd: {msg}");
+    eprintln!("coloanasd: {msg}");
     std::process::exit(1)
 }
 
@@ -146,8 +146,11 @@ fn prepare_state(cfg: &Config) -> Result<(), String> {
     std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
 
     // Recovery: files the user can drop on the FAT boot partition from any PC.
-    let factory = cfg.boot_dir.join("hehenas-factory-reset.txt");
-    if factory.exists() {
+    // (The hehenas-* names are the ones documented before the v1.2 rename.)
+    let flag = |what: &str| {
+        ["coloanas", "hehenas"].iter().map(|p| cfg.boot_dir.join(format!("{p}-{what}.txt"))).find(|p| p.exists())
+    };
+    if let Some(factory) = flag("factory-reset") {
         info!("RECOVERY: factory reset requested");
         if let Ok(rd) = std::fs::read_dir(state) {
             for e in rd.filter_map(Result::ok) {
@@ -157,8 +160,7 @@ fn prepare_state(cfg: &Config) -> Result<(), String> {
         }
         let _ = std::fs::remove_file(&factory);
     }
-    let reset_admin = cfg.boot_dir.join("hehenas-reset-admin.txt");
-    if reset_admin.exists() {
+    if let Some(reset_admin) = flag("reset-admin") {
         info!("RECOVERY: admin account reset — open the web UI to create a new one");
         let _ = std::fs::remove_file(state.join("auth.toml"));
         let _ = std::fs::remove_file(&reset_admin);
@@ -167,7 +169,7 @@ fn prepare_state(cfg: &Config) -> Result<(), String> {
     // Seed files the read-only rootfs links into /etc.
     let etc = state.join("etc");
     std::fs::create_dir_all(&etc).map_err(|e| e.to_string())?;
-    if let Ok(rd) = std::fs::read_dir("/usr/share/hehenas/etc-default") {
+    if let Ok(rd) = std::fs::read_dir("/usr/share/coloanas/etc-default") {
         for e in rd.filter_map(Result::ok) {
             let dst = etc.join(e.file_name());
             if !dst.exists() {
@@ -243,7 +245,7 @@ async fn run(cfg: Config) -> Result<(), String> {
         http_app.layer(Extension(web::Secure(false))).into_make_service_with_connect_info::<tls::Peer>(),
     )
     .with_graceful_shutdown(shutdown_signal());
-    info!("HeheNAS {} — http://{}", env!("CARGO_PKG_VERSION"), cfg.listen);
+    info!("ColoaNAS {} — http://{}", env!("CARGO_PKG_VERSION"), cfg.listen);
 
     if settings.https {
         let sc = tls::server_config(cfg)?;

@@ -56,7 +56,7 @@ fn paths(cfg: &Config) -> (PathBuf, PathBuf) {
 /// Create a new self-signed certificate for the current hostname and IPs.
 pub fn generate(cfg: &Config) -> Result<(), String> {
     let host = crate::network::hostname();
-    let mut names = vec![host.clone(), format!("{host}.local"), "hehenas".into(), "localhost".into()];
+    let mut names = vec![host.clone(), format!("{host}.local"), "coloanas".into(), "localhost".into()];
     for i in crate::network::info().interfaces {
         names.extend(i.ipv4.iter().filter_map(|a| a.split('/').next()).map(String::from));
     }
