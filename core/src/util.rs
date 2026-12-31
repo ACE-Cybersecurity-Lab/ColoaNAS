@@ -18,7 +18,7 @@ use axum::{
 /// Log to stderr; on the device stderr is piped into syslog (`logger`).
 #[macro_export]
 macro_rules! info {
-    ($($arg:tt)*) => { eprintln!("coloanasd: {}", format_args!($($arg)*)) };
+    ($($arg:tt)*) => { eprintln!("coloanasd: {}", $crate::i18n::log_text(&format!($($arg)*))) };
 }
 
 pub struct ApiError {
@@ -46,7 +46,7 @@ impl From<String> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(serde_json::json!({ "error": self.msg }))).into_response()
+        (self.status, Json(crate::i18n::to_json(&serde_json::json!({ "error": self.msg })))).into_response()
     }
 }
 
@@ -68,7 +68,7 @@ pub fn run(dry_run: bool, prog: &str, args: &[&str]) -> Result<String, String> {
     let out = Command::new(prog)
         .args(args)
         .output()
-        .map_err(|e| format!("Không chạy được {prog}: {e}"))?;
+        .map_err(|e| crate::msg!("sys.spawn_failed", "Không chạy được {prog}: {e}", prog = prog, e = e))?;
     if out.status.success() {
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
@@ -76,7 +76,7 @@ pub fn run(dry_run: bool, prog: &str, args: &[&str]) -> Result<String, String> {
     let err = err.trim();
     crate::info!("{prog} {} failed: {err}", redact(args));
     Err(if err.is_empty() {
-        format!("{prog} thất bại ({})", out.status)
+        crate::msg!("sys.cmd_failed", "{prog} thất bại ({status})", prog = prog, status = out.status)
     } else {
         format!("{prog}: {err}")
     })
@@ -95,7 +95,7 @@ pub fn run_input(dry_run: bool, prog: &str, args: &[&str], input: &str) -> Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Không chạy được {prog}: {e}"))?;
+        .map_err(|e| crate::msg!("sys.spawn_failed", "Không chạy được {prog}: {e}", prog = prog, e = e))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(input.as_bytes()).map_err(|e| format!("{prog}: {e}"))?;
     }
@@ -109,7 +109,7 @@ pub fn run_input(dry_run: bool, prog: &str, args: &[&str], input: &str) -> Resul
 
 /// Exit status + stdout, for tools whose exit code is a bitmask (smartctl, e2fsck).
 pub fn run_status(prog: &str, args: &[&str]) -> Result<(i32, String), String> {
-    let out = Command::new(prog).args(args).output().map_err(|e| format!("Không chạy được {prog}: {e}"))?;
+    let out = Command::new(prog).args(args).output().map_err(|e| crate::msg!("sys.spawn_failed", "Không chạy được {prog}: {e}", prog = prog, e = e))?;
     Ok((out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 

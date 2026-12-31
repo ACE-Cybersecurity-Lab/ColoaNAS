@@ -415,6 +415,16 @@ td input[type=checkbox] { margin: 0; accent-color: var(--accent); }
 .auth-card .logo { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 20px; margin-bottom: 22px; }
 .auth-card h1 { margin-bottom: 8px; }
 
+/* ---- language switch (user menu, login) ---- */
+.lang-switch { display: flex; width: fit-content; gap: 2px; padding: 3px; border-radius: 9px; background: var(--surface-3); }
+.lang-switch.center { margin: 18px auto 0; }
+.lang-switch.menu-lang { width: auto; margin: 6px 8px; }
+.lang-switch button {
+  flex: 1; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 12.5px;
+  padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap;
+}
+.lang-switch button.active { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
 /* ---- modal / toasts / demo ---- */
 dialog.modal {
   border: 1px solid var(--border); border-radius: 14px; padding: 22px;

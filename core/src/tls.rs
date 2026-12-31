@@ -62,7 +62,7 @@ pub fn generate(cfg: &Config) -> Result<(), String> {
     }
     names.sort();
     names.dedup();
-    let ck = rcgen::generate_simple_self_signed(names).map_err(|e| format!("tạo chứng chỉ: {e}"))?;
+    let ck = rcgen::generate_simple_self_signed(names).map_err(|e| crate::msg!("tls.generate", "tạo chứng chỉ: {e}", e = e))?;
     let (cert, key) = paths(cfg);
     util::write_atomic(&key, ck.key_pair.serialize_pem().as_bytes(), 0o600)?;
     util::write_atomic(&cert, ck.cert.pem().as_bytes(), 0o644)?;

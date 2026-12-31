@@ -56,10 +56,10 @@ pub fn services(cfg: &Config) -> Vec<ServiceStatus> {
 }
 
 pub fn service_action(cfg: &Config, id: &str, action: &str) -> Result<(), String> {
-    let def = SERVICES.iter().find(|d| d.id == id).ok_or("Dịch vụ không tồn tại")?;
-    let ctl = def.ctl.ok_or("Dịch vụ này không điều khiển được từ giao diện web")?;
+    let def = SERVICES.iter().find(|d| d.id == id).ok_or_else(|| crate::msg!("sys.no_service", "Dịch vụ không tồn tại"))?;
+    let ctl = def.ctl.ok_or_else(|| crate::msg!("sys.view_only", "Dịch vụ này không điều khiển được từ giao diện web"))?;
     if !matches!(action, "start" | "stop" | "restart") {
-        return Err("Thao tác không hợp lệ".into());
+        return Err(crate::msg!("sys.bad_action", "Thao tác không hợp lệ"));
     }
     privileged::call(cfg, Op::Service { name: ctl.into(), action: action.into() }).map(|_| ())
 }

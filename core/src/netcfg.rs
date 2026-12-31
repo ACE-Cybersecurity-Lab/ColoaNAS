@@ -70,14 +70,14 @@ fn mask(prefix: u8) -> u32 {
 pub fn normalize_cidrs(s: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for item in s.split(|c: char| c.is_whitespace() || c == ',').filter(|x| !x.is_empty()) {
-        let (ip, prefix) = parse_cidr(item).ok_or_else(|| format!("Địa chỉ/mạng không hợp lệ: {item}"))?;
+        let (ip, prefix) = parse_cidr(item).ok_or_else(|| crate::msg!("net.bad_cidr", "Địa chỉ/mạng không hợp lệ: {item}", item = item))?;
         let net = Ipv4Addr::from(u32::from(ip) & mask(prefix));
         out.push(if prefix == 32 { net.to_string() } else { format!("{net}/{prefix}") });
     }
     out.sort();
     out.dedup();
     if out.len() > 16 {
-        return Err("Tối đa 16 mạng".into());
+        return Err(crate::msg!("net.too_many", "Tối đa 16 mạng"));
     }
     Ok(out)
 }
@@ -89,32 +89,32 @@ pub fn validate_net(n: &NetConfig) -> Result<NetConfig, String> {
         "static" => {
             let (ip, prefix) = parse_cidr(n.address.trim())
                 .filter(|(_, p)| (8..=30).contains(p))
-                .ok_or("Địa chỉ IP phải có dạng 192.168.1.50/24")?;
+                .ok_or_else(|| crate::msg!("net.bad_address", "Địa chỉ IP phải có dạng 192.168.1.50/24"))?;
             n.address = format!("{ip}/{prefix}");
             n.gateway = n.gateway.trim().to_string();
             if !n.gateway.is_empty() {
-                let gw: Ipv4Addr = n.gateway.parse().map_err(|_| "Gateway không hợp lệ")?;
+                let gw: Ipv4Addr = n.gateway.parse().map_err(|_| crate::msg!("net.bad_gateway", "Gateway không hợp lệ"))?;
                 if u32::from(gw) & mask(prefix) != u32::from(ip) & mask(prefix) {
-                    return Err("Gateway phải cùng mạng với địa chỉ IP".into());
+                    return Err(crate::msg!("net.gateway_subnet", "Gateway phải cùng mạng với địa chỉ IP"));
                 }
             }
             let mut dns = Vec::new();
             for d in n.dns.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
-                let a: Ipv4Addr = d.parse().map_err(|_| format!("DNS không hợp lệ: {d}"))?;
+                let a: Ipv4Addr = d.parse().map_err(|_| crate::msg!("net.bad_dns", "DNS không hợp lệ: {dns}", dns = d))?;
                 dns.push(a.to_string());
             }
             dns.truncate(3);
             n.dns = dns;
             Ok(n)
         }
-        _ => Err("Chế độ phải là dhcp hoặc static".into()),
+        _ => Err(crate::msg!("net.bad_mode", "Chế độ phải là dhcp hoặc static")),
     }
 }
 
 pub fn validate_fw(f: &FwConfig) -> Result<FwConfig, String> {
     let allowed = normalize_cidrs(&f.allowed.join(" "))?;
     if f.enabled && allowed.is_empty() {
-        return Err("Cần ít nhất một mạng được phép, nếu không bạn sẽ tự khóa mình".into());
+        return Err(crate::msg!("net.fw_empty", "Cần ít nhất một mạng được phép, nếu không bạn sẽ tự khóa mình"));
     }
     Ok(FwConfig { allowed, ..f.clone() })
 }
@@ -125,7 +125,7 @@ pub fn validate_hostname(name: &str) -> Result<(), String> {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         && !name.starts_with('-')
         && !name.ends_with('-');
-    if ok { Ok(()) } else { Err("Tên máy chỉ gồm chữ, số và dấu - (tối đa 63 ký tự)".into()) }
+    if ok { Ok(()) } else { Err(crate::msg!("net.bad_hostname", "Tên máy chỉ gồm chữ, số và dấu - (tối đa 63 ký tự)")) }
 }
 
 // ---- rendering ---------------------------------------------------------------------

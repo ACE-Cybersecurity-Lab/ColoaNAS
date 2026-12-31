@@ -20,6 +20,7 @@ pub struct Secure(pub bool);
 fn embedded(name: &str) -> &'static str {
     match name {
         "app.js" => include_str!("../../frontend/app.js"),
+        "i18n.js" => include_str!("../../frontend/i18n.js"),
         "style.css" => include_str!("../../frontend/style.css"),
         "favicon.svg" => include_str!("../../frontend/favicon.svg"),
         _ => include_str!("../../frontend/index.html"),
@@ -32,10 +33,11 @@ const CSP: &str = "default-src 'self'; img-src 'self' data:; style-src 'self'; s
 pub async fn fallback(State(st): State<Shared>, uri: Uri) -> Response {
     let path = uri.path();
     if path.starts_with("/api/") {
-        return ApiError::new(StatusCode::NOT_FOUND, "Không có API này").into_response();
+        return ApiError::new(StatusCode::NOT_FOUND, crate::msg!("web.no_api", "Không có API này")).into_response();
     }
     let (name, ctype) = match path {
         "/app.js" => ("app.js", "text/javascript; charset=utf-8"),
+        "/i18n.js" => ("i18n.js", "text/javascript; charset=utf-8"),
         "/style.css" => ("style.css", "text/css; charset=utf-8"),
         "/favicon.svg" => ("favicon.svg", "image/svg+xml"),
         _ => ("index.html", "text/html; charset=utf-8"),
@@ -74,7 +76,7 @@ pub async fn security_headers(req: Request, next: Next) -> Response {
 pub async fn csrf_guard(req: Request, next: Next) -> Response {
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if !safe && req.uri().path().starts_with("/api/") && req.headers().get("x-coloanas").is_none_or(|v| v != "1") {
-        return ApiError::new(StatusCode::FORBIDDEN, "Yêu cầu bị chặn (thiếu header X-ColoaNAS)").into_response();
+        return ApiError::new(StatusCode::FORBIDDEN, crate::msg!("web.csrf", "Yêu cầu bị chặn (thiếu header X-ColoaNAS)")).into_response();
     }
     next.run(req).await
 }

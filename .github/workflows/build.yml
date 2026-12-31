@@ -62,7 +62,10 @@ jobs:
       - name: Frontend + mock server syntax
         run: |
           node --check frontend/app.js
+          node --check frontend/i18n.js
           node --check dev/mock-server.mjs
+      - name: Translations complete
+        run: node dev/check-i18n.mjs
       - name: Shell syntax
         run: |
           for f in scripts/*.sh buildroot-external/board/*/*.sh; do bash -n "$f"; done

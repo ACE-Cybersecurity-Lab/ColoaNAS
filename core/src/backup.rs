@@ -57,11 +57,11 @@ pub fn create(cfg: &Config, secrets: bool) -> Result<Backup, String> {
 /// every subsystem re-reads its state.
 pub fn restore(cfg: &Config, b: &Backup) -> Result<(), String> {
     if b.format != FORMAT && b.format != FORMAT_OLD {
-        return Err("Không phải file sao lưu ColoaNAS".into());
+        return Err(crate::msg!("backup.bad_format", "Không phải file sao lưu ColoaNAS"));
     }
     for (name, content) in &b.files {
         if !PLAIN.contains(&name.as_str()) && !SECRET.contains(&name.as_str()) {
-            return Err(format!("File lạ trong bản sao lưu: {name}"));
+            return Err(crate::msg!("backup.unknown_file", "File lạ trong bản sao lưu: {name}", name = name));
         }
         toml::from_str::<toml::Value>(content).map_err(|e| format!("{name}: {e}"))?;
     }
