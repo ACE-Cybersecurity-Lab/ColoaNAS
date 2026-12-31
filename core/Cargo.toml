@@ -2,7 +2,7 @@
 name = "coloanasd"
 version = "1.2.0"
 edition = "2021"
-license = "MIT"
+license = "AGPL-3.0-only"
 description = "ColoaNAS management daemon: REST API + embedded web dashboard"
 rust-version = "1.85"
 

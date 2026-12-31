@@ -113,6 +113,10 @@ GitHub Actions runs the same script on every push to `main`. The build prerequis
 
 The project was called HeheNAS OS before v1.2.0. Existing devices update as usual and keep their accounts and settings. A few internal names (`/var/lib/hehenas`, `hehenas.slot`, the update bundle's file name) stay so that old and new A/B slots understand each other.
 
+## License
+
+ColoaNAS is licensed under the [GNU AGPL v3.0](LICENSE) (`AGPL-3.0-only`). If you run a modified version that others use over a network, you must offer them its source code. The OS images also contain Linux, BusyBox and other packages under their own licenses.
+
 ---
 
 An [ACE Cyber Security Lab](https://github.com/ACE-Cybersecurity-Lab) project. Bug reports and pull requests are welcome.

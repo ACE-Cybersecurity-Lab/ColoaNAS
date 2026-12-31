@@ -7,7 +7,7 @@
 COLOANAS_VERSION = 1.2.0
 COLOANAS_SITE = $(BR2_EXTERNAL_COLOANAS_PATH)/package/coloanas/files
 COLOANAS_SITE_METHOD = local
-COLOANAS_LICENSE = MIT
+COLOANAS_LICENSE = AGPL-3.0-only
 COLOANAS_BOARD = $(call qstrip,$(BR2_PACKAGE_COLOANAS_BOARD))
 COLOANAS_BINARY = $(BR2_EXTERNAL_COLOANAS_PATH)/../core/target/$(call qstrip,$(BR2_ARCH))-unknown-linux-musl/release/coloanasd
 

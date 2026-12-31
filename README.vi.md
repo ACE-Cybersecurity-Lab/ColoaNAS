@@ -155,3 +155,7 @@ An toàn:
 1. Tăng `version` trong `core/Cargo.toml`, push lên `main`, rồi đợi workflow **build** chạy xong.
 2. Push tag tương ứng: `git tag -a v1.2.0 -m v1.2.0 && git push origin v1.2.0`. Workflow **release** sẽ ký gói cập nhật và đăng lên Releases. Các máy đang chạy sẽ tự cập nhật.
 3. Workflow cần secret **`HEHENAS_SIGNING_KEY`** (khóa riêng ed25519 dạng PEM) trong *Settings → Secrets and variables → Actions*. Thiếu secret này thì gói sẽ không có chữ ký và các máy sẽ từ chối cài. **Giữ bản sao khóa ở nơi an toàn**: mất khóa thì các máy chỉ có thể lên bản mới bằng cách flash lại.
+
+## Giấy phép
+
+ColoaNAS dùng giấy phép [GNU AGPL v3.0](LICENSE) (`AGPL-3.0-only`): ai sửa rồi cho người khác dùng qua mạng thì phải công khai mã nguồn bản sửa. Các image còn chứa Linux, BusyBox và những gói khác theo giấy phép riêng của chúng.
